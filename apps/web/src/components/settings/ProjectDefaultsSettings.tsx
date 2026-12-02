@@ -273,9 +273,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       settingKeys={["fallbackModelSelection"]}
       mixed={mixedFallback}
       {...searchableSetting("fallback-model")}
-      description={gt(
-        "Offered for confirmation in desktop and web chats when the default model's provider is out of usage.",
-      )}
+      description={gt`Offered for confirmation in desktop and web chats when the default model’s provider is out of usage.`}
       resetAction={
         mixedFallback || settings.fallbackModelSelection !== null ? (
           <SettingResetButton

@@ -106,10 +106,7 @@ export function modelFallbackBannerItem(
     variant: "info",
     icon: <GaugeIcon />,
     title: resolve(
-      msg("Switch to {model} on {provider}?", {
-        model: fallbackModelName,
-        provider: fallbackProviderName,
-      }),
+      msg`Switch to ${{ model: fallbackModelName }} on ${{ provider: fallbackProviderName }}?`,
     ),
     description: resetsAt
       ? resolve(

@@ -401,7 +401,9 @@ export default defineConfig(({ command, mode }) => {
               ]),
             )
           : {}),
-        ...(mode !== "test" && deliveryProxyTarget ? { "/delivery-sidecar": { target: deliveryProxyTarget } } : {}),
+        ...(mode !== "test" && deliveryProxyTarget
+          ? { "/delivery-sidecar": { target: deliveryProxyTarget } }
+          : {}),
       },
       // Electron needs an explicit HMR host; elsewhere derive it from page origin for Tailscale/LAN.
       ...(explicitHost
