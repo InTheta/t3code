@@ -25,6 +25,7 @@ import {
   readObserved,
   readQuality,
   readSidecarStatus,
+  readSidecarConnection,
 } from "~/lib/sidecarApi";
 import {
   readPullRequestDelivery,
@@ -184,6 +185,7 @@ function DeliveryPage() {
     fleet,
     sidecar,
     proposals,
+    connection,
     inbox,
     quality,
     observed,
@@ -223,6 +225,9 @@ function DeliveryPage() {
           Refresh
         </button>
       </div>
+      <p className="mt-2 text-sm text-muted-foreground" role="status">
+        {connection}
+      </p>
       <nav className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="Delivery views">
         {views.map(([id, label]) => (
           <Link
@@ -463,6 +468,7 @@ export const Route = createFileRoute("/_chat/delivery")({
     fleet: deps.view === "fleet" ? await readFleetOverview(abortController.signal) : null,
     sidecar: deps.view === "sidecar" ? await readSidecarStatus(abortController.signal) : null,
     proposals: deps.view === "sidecar" ? await readProposals(abortController.signal) : null,
+    connection: await readSidecarConnection(abortController.signal),
     inbox: await readInbox(abortController.signal),
     quality: deps.view === "quality" ? await readQuality(abortController.signal) : null,
     observed: deps.view === "quality" ? await readObserved(abortController.signal) : null,

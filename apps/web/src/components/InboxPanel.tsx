@@ -42,8 +42,7 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
   if (inbox === null) {
     return (
       <p className="mt-4 max-w-2xl text-sm" role="status">
-        The sidecar is not connected, so nothing can be listed here. Start the sidecar HTTP service
-        and set T3CODE_DELIVERY_SIDECAR_PORT, then refresh.
+        The sidecar inbox is unavailable.
       </p>
     );
   }

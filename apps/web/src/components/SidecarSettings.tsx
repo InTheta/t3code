@@ -118,8 +118,7 @@ export function SidecarSettings({
   if (status === null) {
     return (
       <p className="mt-4 text-sm" role="status">
-        The sidecar is not connected. Start the sidecar HTTP service and set
-        T3CODE_DELIVERY_SIDECAR_PORT, then refresh.
+        Sidecar settings are unavailable.
       </p>
     );
   }

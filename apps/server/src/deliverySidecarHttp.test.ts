@@ -59,9 +59,14 @@ it("reads approved Delivery resources without forwarding client credentials", as
     expect(new Headers(init?.headers).get("cookie")).toBeNull();
 
     expect((await send("managed-runs/85c0326b-52e0-46dc-899d-d451c5afb228")).status).toBe(200);
+    expect((await send("sidecar/identity")).status).toBe(200);
     vi.stubEnv("T3CODE_DELIVERY_SIDECAR_PORT", "");
+    expect((await send("sidecar/identity", "GET", false)).status).toBe(403);
+    const missing = await send("sidecar/identity");
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toEqual({ error: "sidecar_port_unconfigured" });
     expect((await send(resource)).status).toBe(404);
-    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(upstream).toHaveBeenCalledTimes(3);
   } finally {
     await dispose();
     vi.unstubAllEnvs();

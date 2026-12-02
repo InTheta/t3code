@@ -443,5 +443,5 @@ it("shows a refusal from the sidecar without losing the edit", async () => {
 
 it("explains when the sidecar is not connected", async () => {
   await using screen = await render(<SidecarSettings status={null} onChanged={() => {}} />);
-  await expect.element(screen.getByText(/The sidecar is not connected/)).toBeVisible();
+  await expect.element(screen.getByText(/Sidecar settings are unavailable/)).toBeVisible();
 });

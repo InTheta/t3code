@@ -378,6 +378,36 @@ async function readJson(path: string, signal: AbortSignal): Promise<unknown> {
   }
 }
 
+export async function readSidecarConnection(signal: AbortSignal): Promise<string> {
+  try {
+    const response = await fetchDeliverySidecar("/delivery-sidecar/v1/sidecar/identity", signal);
+    if (response.status === 503 && (await response.json()).error === "sidecar_port_unconfigured")
+      return "Set T3CODE_DELIVERY_SIDECAR_PORT on the T3 server and restart T3 to load it.";
+    if (response.status === 401 || response.status === 403)
+      return "This session needs permission to read Delivery.";
+    if (response.status === 502) return "T3 could not reach the sidecar at its configured port.";
+    if (!response.ok) return "Sidecar identity is unavailable on this server.";
+    const identity: unknown = await response.json();
+    if (!isRecord(identity)) return "Sidecar returned an unrecognized identity.";
+    const hosts = [];
+    for (const role of ["local", "fleet"] as const) {
+      const host = identity[role];
+      if (isRecord(host) && typeof host.host === "string") {
+        const build =
+          typeof host.buildSha === "string" ? host.buildSha.slice(0, 12) : "unknown build";
+        hosts.push(role + " " + host.host + " (" + build + ")");
+      }
+    }
+    if (identity.fleetError != null)
+      hosts.push("Dell or remote fleet connection failed. Check the configured tunnel.");
+    return hosts.length
+      ? [str(identity.mode), ...hosts].filter(Boolean).join(" · ")
+      : "Sidecar identity is unavailable.";
+  } catch {
+    return "T3 could not read the sidecar identity.";
+  }
+}
+
 export async function readSidecarStatus(signal: AbortSignal): Promise<SidecarStatus | null> {
   return parseSidecarStatus(await readJson("status", signal));
 }

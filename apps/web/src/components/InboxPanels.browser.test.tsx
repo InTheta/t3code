@@ -71,7 +71,7 @@ it("says when nothing is waiting, when settings are bad and when the sidecar is 
       .toBeVisible();
   }
   await using screen = await render(<InboxPanel inbox={null} onRefresh={() => {}} />);
-  await expect.element(screen.getByText(/sidecar is not connected/)).toBeVisible();
+  await expect.element(screen.getByText(/sidecar inbox is unavailable/)).toBeVisible();
 });
 
 const proposal = (extra: Partial<Proposal> = {}): Proposal => ({
