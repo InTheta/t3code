@@ -35,6 +35,7 @@ import {
   resolveProject,
   threadCommand,
   type ThreadTools,
+  launchTitle,
   titleFromMessage,
   waitForRun,
 } from "./thread.ts";
@@ -963,4 +964,19 @@ it("counts each native tool item once on the exact local turn", () => {
     ),
     2,
   );
+});
+
+it("start lets a /compact launch be retitled unless --title chose it", () => {
+  assert.deepStrictEqual(launchTitle(Option.none(), "/compact"), {
+    title: "/compact",
+    generateTitle: true,
+  });
+  assert.deepStrictEqual(launchTitle(Option.some("/compact"), "/compact"), {
+    title: "/compact",
+    generateTitle: false,
+  });
+  assert.deepStrictEqual(launchTitle(Option.none(), "Fix the build"), {
+    title: "Fix the build",
+    generateTitle: false,
+  });
 });
