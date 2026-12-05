@@ -207,20 +207,31 @@ it("serves sidecar status reads and writes retention only for operators", async 
     );
     expect(new Headers(requestInit?.headers).get("x-operator-subject")).toBe("fixture");
     // Agents register tracks and raise requests on the host's loopback; the browser cannot.
-    const agentWrite = (resource: string) =>
+    const operatorWrite = (resource: string, body: string, token = "operator") =>
       handler(
         new Request(`${base}${resource}`, {
           method: "PUT",
           headers: {
-            authorization: "Bearer operator",
+            authorization: `Bearer ${token}`,
             "content-type": "application/json",
-            "content-length": "2",
+            "content-length": String(body.length),
+            "x-operator-subject": "spoofed",
           },
-          body: "{}",
+          body,
         }),
       );
-    expect((await agentWrite("needs-human")).status).toBe(404);
-    expect((await agentWrite("tracks/GH-327")).status).toBe(404);
+    expect((await operatorWrite("needs-human", "{}")).status).toBe(404);
+    expect((await operatorWrite("tracks/GH-327", '{"state":"done"}')).status).toBe(400);
+    expect((await operatorWrite("tracks/GH-327", '{"owner":"Will"}', "reader")).status).toBe(403);
+    expect((await operatorWrite("tracks/GH-327", '{"owner":"Will"}')).status).toBe(200);
+    const inboxResource = `inbox/${"b".repeat(64)}`;
+    expect((await operatorWrite(inboxResource, '{"decision":"dismiss"}', "reader")).status).toBe(
+      403,
+    );
+    expect((await operatorWrite(inboxResource, '{"decision":"dismiss"}')).status).toBe(200);
+    expect(new Headers(upstream.mock.lastCall?.[1]?.headers).get("x-operator-subject")).toBe(
+      "fixture",
+    );
     for (const resource of ["tracks", "tracks/GH-327", "needs-human"]) {
       expect(
         (

@@ -1,6 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only operator screen, English only */
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 
+import { CardAction } from "~/components/InboxPanel";
 import { FlowDiagram } from "~/components/FlowDiagram";
 import {
   FLEET_STATES,
@@ -12,8 +14,16 @@ import {
   staleLabels,
   type FleetState,
   type FleetTask,
+  type FleetTrack,
 } from "~/lib/fleetFlow";
-import { decideRequest, formatAge, type FleetOverview } from "~/lib/sidecarApi";
+import {
+  decideRequest,
+  formatAge,
+  inboxSearch,
+  updateFleetTrack,
+  type FleetOverview,
+  type Inbox,
+} from "~/lib/sidecarApi";
 
 const badge: Record<FleetState, string> = {
   running: "border-info text-info",
@@ -128,10 +138,86 @@ function pullRequestText(task: FleetTask): string {
   return `#${pr.pr} ${state}`;
 }
 
-function TrackPanel({ task, onRefresh }: { task: FleetTask; onRefresh: () => void }) {
+function TrackEditor({
+  task,
+  track,
+  onRefresh,
+}: {
+  task: string;
+  track: FleetTrack;
+  onRefresh: () => void;
+}) {
+  const [owner, setOwner] = useState(track.owner ?? "");
+  const [doing, setDoing] = useState(track.doing ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changes = {
+    ...(owner !== (track.owner ?? "") ? { owner } : {}),
+    ...(doing !== (track.doing ?? "") ? { doing } : {}),
+  };
+  return (
+    <form
+      className="mt-3 grid gap-2 rounded-md border p-3"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (Object.keys(changes).length === 0) return;
+        setBusy(true);
+        setError(null);
+        const result = await updateFleetTrack(task, changes, new AbortController().signal);
+        if (result.ok) onRefresh();
+        else setError(result.message);
+        setBusy(false);
+      }}
+    >
+      <label className="grid gap-1">
+        Track owner
+        <input
+          className="rounded border bg-transparent p-2"
+          value={owner}
+          maxLength={80}
+          onChange={(event) => setOwner(event.target.value)}
+        />
+      </label>
+      <label className="grid gap-1">
+        Current or next action
+        <input
+          className="rounded border bg-transparent p-2"
+          value={doing}
+          maxLength={280}
+          onChange={(event) => setDoing(event.target.value)}
+        />
+      </label>
+      <button
+        className="justify-self-start rounded border px-3 py-1 disabled:opacity-50"
+        disabled={busy || Object.keys(changes).length === 0}
+      >
+        Save track
+      </button>
+      {error && (
+        <p className="text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function TrackPanel({
+  task,
+  focusRequest,
+  onRefresh,
+}: {
+  task: FleetTask;
+  focusRequest?: string | undefined;
+  onRefresh: () => void;
+}) {
   const track = task.track;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const targeted = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusRequest) targeted.current?.focus();
+  }, [focusRequest]);
   if (!track) return null;
   const waiting = track.waitingOn;
   const decide = async (id: string, decision: "resolve" | "dismiss") => {
@@ -163,7 +249,12 @@ function TrackPanel({ task, onRefresh }: { task: FleetTask; onRefresh: () => voi
                 ? `Nothing for you to do; ${waiting.who} holds this.`
                 : "Nothing is needed.")}
           {track.openRequests.map((request) => (
-            <div className="rounded-md border p-2" key={request.id}>
+            <div
+              className="rounded-md border p-2"
+              key={request.id}
+              ref={request.id === focusRequest ? targeted : undefined}
+              tabIndex={request.id === focusRequest ? -1 : undefined}
+            >
               <p>
                 <strong>{request.grantor}</strong> must: {request.action}
               </p>
@@ -227,15 +318,27 @@ function TrackPanel({ task, onRefresh }: { task: FleetTask; onRefresh: () => voi
           </>
         )}
       </dl>
+      <TrackEditor
+        key={JSON.stringify([track.owner, track.doing])}
+        task={task.task}
+        track={track}
+        onRefresh={onRefresh}
+      />
     </div>
   );
 }
 
 export function FleetBoard({
   overview,
+  inbox,
+  focusTask,
+  focusRequest,
   onRefresh,
 }: {
   overview: FleetOverview | null;
+  inbox?: Inbox | null | undefined;
+  focusTask?: string | undefined;
+  focusRequest?: string | undefined;
   onRefresh: () => void;
 }) {
   const [states, setStates] = useState<ReadonlySet<string>>(new Set());
@@ -253,7 +356,18 @@ export function FleetBoard({
     );
   }
 
-  const visible = overview.tasks.filter((task) => matches(task, states, flag, text));
+  const visible = overview.tasks.filter((task) =>
+    focusTask ? task.task === focusTask : matches(task, states, flag, text),
+  );
+  const alerts = new Map<string, NonNullable<Inbox["items"]>[number][]>();
+  for (const item of inbox?.items ?? []) {
+    const target = inboxSearch(item.link)?.fleetTask;
+    if (target && item.cardToken) {
+      const items = alerts.get(target) ?? [];
+      items.push(item);
+      alerts.set(target, items);
+    }
+  }
   const staleTotal = overview.tasks.filter((task) => task.stale.length > 0).length;
   const toggle = (state: string) => {
     const next = new Set(states);
@@ -276,6 +390,14 @@ export function FleetBoard({
         </button>
       </div>
 
+      {focusTask && (
+        <div className="flex items-center gap-3 text-sm">
+          <span>Task {focusTask}</span>
+          <Link className="underline" to="/delivery" search={{ view: "fleet" }}>
+            Show all tasks
+          </Link>
+        </div>
+      )}
       <ScopePanel overview={overview} />
 
       <FlowDiagram
@@ -343,7 +465,10 @@ export function FleetBoard({
         <ul className="grid gap-2">
           {visible.slice(0, shown).map((task) => (
             <li key={task.task}>
-              <details className="rounded-lg border p-3 text-sm">
+              <details
+                open={focusTask === task.task || undefined}
+                className="rounded-lg border p-3 text-sm"
+              >
                 <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-mono font-medium">{task.task}</span>
                   <span className={`rounded-full border px-2 py-0.5 text-xs ${badge[task.state]}`}>
@@ -374,10 +499,22 @@ export function FleetBoard({
                   ))}
                 </summary>
                 {task.track ? (
-                  <TrackPanel task={task} onRefresh={onRefresh} />
+                  <TrackPanel task={task} focusRequest={focusRequest} onRefresh={onRefresh} />
                 ) : (
                   <FlowDiagram flow={buildTaskFlow(task)} label={`${task.task} journey`} />
                 )}
+                {alerts.get(task.task)?.map((item) => (
+                  <div
+                    className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border p-2"
+                    key={item.id}
+                  >
+                    <p>
+                      {item.title}
+                      {item.dismissed ? " (dismissed)" : ""}
+                    </p>
+                    <CardAction item={item} onRefresh={onRefresh} />
+                  </div>
+                ))}
                 <dl
                   hidden={task.track !== null && task.track !== undefined}
                   className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1"

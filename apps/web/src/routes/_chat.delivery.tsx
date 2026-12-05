@@ -177,7 +177,7 @@ const managedRunFailures = {
 function DeliveryPage() {
   const router = useRouter();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { ticket, pr, run, view = "evidence" } = Route.useSearch();
+  const { ticket, pr, run, fleetTask, request, view = "evidence" } = Route.useSearch();
   const {
     delivery,
     pullRequestDelivery,
@@ -191,7 +191,8 @@ function DeliveryPage() {
     observed,
     provenance,
   } = Route.useLoaderData();
-  const waiting = inbox?.items.filter((item) => item.severity === "action").length ?? 0;
+  const waiting =
+    inbox?.items.filter((item) => item.severity === "action" && !item.dismissed).length ?? 0;
   const loading = useRouterState({ select: (state) => state.isLoading });
   const ciStatus =
     delivery?.ci.status === "passed" && delivery.ci.head !== delivery.pullRequest.head
@@ -256,7 +257,13 @@ function DeliveryPage() {
             Reading the fleet overview…
           </p>
         ) : (
-          <FleetBoard overview={fleet} onRefresh={() => void router.invalidate()} />
+          <FleetBoard
+            overview={fleet}
+            inbox={inbox}
+            focusTask={fleetTask}
+            focusRequest={request}
+            onRefresh={() => void router.invalidate()}
+          />
         ))}
       {view === "quality" &&
         (loading ? (
@@ -437,8 +444,19 @@ export const Route = createFileRoute("/_chat/delivery")({
     run?: string | undefined;
     trace?: string | undefined;
     view?: DeliveryView | undefined;
+    fleetTask?: string | undefined;
+    request?: string | undefined;
   } => ({
     view: views.find(([id]) => id === search.view)?.[0],
+    fleetTask:
+      typeof search.fleetTask === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(search.fleetTask)
+        ? search.fleetTask
+        : undefined,
+    request:
+      typeof search.request === "string" && /^[a-f0-9]{16}$/.test(search.request)
+        ? search.request
+        : undefined,
     ticket:
       typeof search.ticket === "string" && validTicket.test(search.ticket)
         ? search.ticket

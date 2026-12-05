@@ -19,7 +19,7 @@ const managedRun = /^managed-runs\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const sidecarRead =
   /^sidecar\/(?:identity|status|retention|overview|inbox|quality|retention\/proposals|tracks|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62}|needs-human|needs-human\/[0-9a-f]{16}|provenance\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const sidecarWrite =
-  /^sidecar\/(?:retention(?:\/proposals(?:\/[0-9a-f]{16})?)?|needs-human\/[0-9a-f]{16})$/;
+  /^sidecar\/(?:retention(?:\/proposals(?:\/[0-9a-f]{16})?)?|needs-human\/[0-9a-f]{16}|inbox\/[0-9a-f]{64}|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62})$/;
 const maxPolicyBody = 4096;
 const headers = { "cache-control": "no-store" };
 
@@ -91,7 +91,7 @@ const read = HttpRouter.add(
   }),
 );
 
-/** Changing the sidecar retention policy, deciding a cleanup proposal, or deciding a request an agent raised for a person is an operator action; none deletes anything. Agents register tracks and raise requests on the host's loopback, never through here. */
+/** Operator writes are limited to the listed resources and authenticated scope. */
 const writeSidecar = Effect.gen(function* () {
   const port = configuredPort();
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -127,6 +127,13 @@ const writeSidecar = Effect.gen(function* () {
   ) {
     return HttpServerResponse.empty({ status: 400, headers });
   }
+  if (
+    resource.startsWith("sidecar/tracks/") &&
+    (Object.keys(body.value).length === 0 ||
+      Object.keys(body.value).some((key) => key !== "owner" && key !== "doing"))
+  ) {
+    return HttpServerResponse.empty({ status: 400, headers });
+  }
   const client = yield* HttpClient.HttpClient;
   const response = yield* HttpClientRequest.put(
     `http://127.0.0.1:${port}${prefix}${resource}`,
@@ -142,7 +149,7 @@ const writeSidecar = Effect.gen(function* () {
     Effect.timeout("15 seconds"),
     Effect.option,
   );
-  if (Option.isNone(response) || ![200, 400, 404].includes(response.value.status)) {
+  if (Option.isNone(response) || ![200, 400, 403, 404].includes(response.value.status)) {
     return HttpServerResponse.empty({ status: 502, headers });
   }
   return HttpServerResponse.text(response.value.text, {

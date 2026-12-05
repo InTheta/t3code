@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 import type { Inbox, Proposal } from "~/lib/sidecarApi";
-import { decideProposal, proposeCleanup } from "~/lib/sidecarApi";
+import { decideProposal, manageInboxCard, proposeCleanup } from "~/lib/sidecarApi";
 import { CleanupProposals } from "./CleanupProposals";
 import { InboxPanel } from "./InboxPanel";
 
@@ -11,6 +11,7 @@ vi.mock(import("~/lib/sidecarApi"), async (original) => ({
   ...(await original()),
   proposeCleanup: vi.fn(async () => ({ ok: true as const })),
   decideProposal: vi.fn(async () => ({ ok: true as const })),
+  manageInboxCard: vi.fn(async () => ({ ok: true as const })),
 }));
 
 const inbox: Inbox = {
@@ -33,7 +34,8 @@ const inbox: Inbox = {
       severity: "warning",
       title: "GH-2: PR #4 changed after it was published",
       detail: "Head moved.",
-      link: "/delivery?view=fleet",
+      link: "/delivery?view=fleet&fleetTask=GH-2",
+      cardToken: "a".repeat(64),
     },
     {
       id: "ready-for-pr:x",
@@ -53,7 +55,27 @@ it("lists what needs a person first and says where new items are also sent", asy
   await expect.element(screen.getByText("For your information · 1")).toBeVisible();
   await expect.element(screen.getByText("New items are also sent to slack.")).toBeVisible();
   await expect.element(screen.getByRole("link", { name: "Open" }).first()).toBeVisible();
-  await expect.element(screen.getByText(/never from a chat message/)).toBeVisible();
+  await expect
+    .element(screen.getByText(/leaves its task and publication state intact/))
+    .toBeVisible();
+});
+
+it("links to the exact task and can restore a dismissed alert", async () => {
+  const notice = inbox.items[1];
+  if (!notice) throw new Error("Missing publication alert fixture");
+  const item = { ...notice, dismissed: true };
+  const refreshed = vi.fn();
+  await using screen = await render(
+    <InboxPanel inbox={{ ...inbox, items: [item] }} onRefresh={refreshed} />,
+  );
+  await expect.element(screen.getByText("Nothing is waiting on you.")).toBeVisible();
+  await screen.getByRole("button", { name: "Show dismissed (1)" }).click();
+  await expect
+    .element(screen.getByRole("link", { name: "Open" }))
+    .toHaveAttribute("href", "/delivery?view=fleet&fleetTask=GH-2");
+  await screen.getByRole("button", { name: /Restore alert/ }).click();
+  await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(item, expect.anything()));
+  await vi.waitFor(() => expect(refreshed).toHaveBeenCalled());
 });
 
 it("says when nothing is waiting, when settings are bad and when the sidecar is away", async () => {

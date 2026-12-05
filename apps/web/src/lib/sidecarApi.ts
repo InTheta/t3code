@@ -466,6 +466,8 @@ export interface InboxItem {
   readonly title: string;
   readonly detail: string;
   readonly link: string | null;
+  readonly cardToken?: string | null;
+  readonly dismissed?: boolean;
 }
 export interface Inbox {
   readonly generatedAt: string;
@@ -520,6 +522,8 @@ export function parseInbox(value: unknown): Inbox | null {
       title: entry.title,
       detail: str(entry.detail) ?? "",
       link: str(entry.link),
+      cardToken: str(entry.cardToken),
+      dismissed: entry.dismissed === true,
     });
   }
   return {
@@ -980,10 +984,41 @@ export function decideProposal(
   return putSidecar(`retention/proposals/${id}`, { decision }, signal);
 }
 
+export function updateFleetTrack(
+  task: string,
+  changes: { owner?: string; doing?: string },
+  signal: AbortSignal,
+): Promise<ActionResult> {
+  return putSidecar(`tracks/${encodeURIComponent(task)}`, changes, signal);
+}
+
+export function manageInboxCard(item: InboxItem, signal: AbortSignal): Promise<ActionResult> {
+  const requestId = inboxRequestId(item);
+  if (requestId) return decideRequest(requestId, "dismiss", signal);
+  if (!item.cardToken || !/^[a-f0-9]{64}$/.test(item.cardToken)) {
+    return Promise.resolve({ ok: false, message: "This item has no dismissal control." });
+  }
+  return putSidecar(
+    `inbox/${item.cardToken}`,
+    { decision: item.dismissed ? "restore" : "dismiss" },
+    signal,
+  );
+}
+
+export function inboxRequestId(item: InboxItem): string | null {
+  return item.kind === "needs-human"
+    ? (/^needs-human:([a-f0-9]{16})$/.exec(item.id)?.[1] ?? null)
+    : null;
+}
+
 /** Search parameters for an in-app link the sidecar sent, or null when it is not one we know. */
-export function inboxSearch(
-  link: string | null,
-): { ticket?: string; run?: string; view?: "fleet" | "sidecar" | "inbox" | "quality" } | null {
+export function inboxSearch(link: string | null): {
+  ticket?: string;
+  run?: string;
+  view?: "fleet" | "sidecar" | "inbox" | "quality";
+  fleetTask?: string;
+  request?: string;
+} | null {
   if (!link?.startsWith("/delivery?")) return null;
   const params = new URLSearchParams(link.slice("/delivery?".length));
   const run = params.get("run");
@@ -991,8 +1026,16 @@ export function inboxSearch(
   const view = params.get("view");
   if (run && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(run)) return { run };
   if (ticket && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(ticket)) return { ticket };
-  if (view === "fleet" || view === "sidecar" || view === "inbox" || view === "quality")
-    return { view };
+  if (view === "fleet") {
+    const fleetTask = params.get("fleetTask");
+    const request = params.get("request");
+    return {
+      view,
+      ...(fleetTask && /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(fleetTask) ? { fleetTask } : {}),
+      ...(request && /^[a-f0-9]{16}$/.test(request) ? { request } : {}),
+    };
+  }
+  if (view === "sidecar" || view === "inbox" || view === "quality") return { view };
   return null;
 }
 export function formatBytes(bytes: number): string {
