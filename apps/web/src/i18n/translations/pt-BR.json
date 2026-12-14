@@ -9827,11 +9827,8 @@
   ],
   "053874d81eaeaa89": "Limites de uso",
   "3cf5edff32d8b019": "Dispensar limites de uso",
-  "08f979c38ed4282d": ["Usando ", ["model"]],
   "895bec2dd692227a": [["provider"], " atingiu o limite de uso · renova ", ["time"]],
   "617eacd73691e907": [["provider"], " atingiu o limite de uso"],
-  "8e06c110d8bdbf7b": ["Usar ", ["model"]],
-  "2609a5de095121e5": "Dispensar aviso de modelo alternativo",
   "5050d02bde9c371f": "Alternar a visibilidade do rótulo da conta",
   "5c40f1cc9782862d": "Clique para revelar a conta",
   "e8077c880effb48e": "Clique para ocultar a conta",
@@ -17940,7 +17937,6 @@
   "7e8a1d4610743a59": "Redefinir o workspace padrão para o padrão",
   "8a0d63098b57730b": "Workspace padrão",
   "8c7ad7f810c97e18": "Indisponível",
-  "8ee7d7ae0ae8d019": "Usado em novas threads quando o provedor do modelo padrão atinge o limite de uso.",
   "63e5ae80405f2664": "Redefinir o modelo alternativo para o padrão",
   "c190142bc3ddfe92": "Modelo alternativo",
   "367731ba52fe87d8": "Nenhum",
@@ -23526,9 +23522,9 @@
     ["version"],
     " nesta máquina."
   ],
-  "baa85cad4a183e41": "Mudar para {model} em {provider}?",
-  "1a97c35f3eda7e26": "Aprovar a mudança",
-  "46752bdfca277f54": "Recusar a mudança",
-  "7ae5c0766183ba3f": "Dispensar a oferta de modelo alternativo",
-  "e2cc09cedd093f52": "A confirmação é solicitada nos chats do desktop e da web quando a cota de uso do provedor do modelo padrão se esgota."
+  "5b4ad09511882b40": ["Mudar para ", ["model"], " em ", ["provider"], "?"],
+  "f867f181b5462170": "Aprovar a mudança",
+  "d99460842e78ee1d": "Recusar a mudança",
+  "17cc10e2dabca8e6": "Dispensar a oferta de modelo alternativo",
+  "e3f0cf1f3b01e824": "A confirmação é solicitada nos chats do desktop e da web quando a cota de uso do provedor do modelo padrão se esgota."
 }

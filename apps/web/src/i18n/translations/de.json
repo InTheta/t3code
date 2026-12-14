@@ -9873,7 +9873,6 @@
   ],
   "053874d81eaeaa89": "Nutzungslimits",
   "3cf5edff32d8b019": "Nutzungslimits ausblenden",
-  "08f979c38ed4282d": ["Verwendet ", ["model"]],
   "895bec2dd692227a": [
     ["provider"],
     " hat kein Kontingent mehr · wird ",
@@ -9881,8 +9880,6 @@
     " zurückgesetzt"
   ],
   "617eacd73691e907": [["provider"], " hat kein Kontingent mehr"],
-  "8e06c110d8bdbf7b": [["model"], " verwenden"],
-  "2609a5de095121e5": "Hinweis zum Ersatzmodell schließen",
   "5050d02bde9c371f": "Sichtbarkeit der Kontobezeichnung umschalten",
   "5c40f1cc9782862d": "Klicken, um das Konto anzuzeigen",
   "e8077c880effb48e": "Klicken, um das Konto auszublenden",
@@ -17982,7 +17979,6 @@
   "7e8a1d4610743a59": "Standard-Arbeitsbereich auf Standard zurücksetzen",
   "8a0d63098b57730b": "Standard-Arbeitsbereich",
   "8c7ad7f810c97e18": "Nicht verfügbar",
-  "8ee7d7ae0ae8d019": "Wird für neue Threads verwendet, wenn das Nutzungskontingent des Anbieters des Standardmodells aufgebraucht ist.",
   "63e5ae80405f2664": "Ausweichmodell auf Standard zurücksetzen",
   "c190142bc3ddfe92": "Ausweichmodell",
   "367731ba52fe87d8": "Keins",
@@ -23580,9 +23576,9 @@
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "bfd4ecb7c3b3287e": "Downloads öffnen",
   "f463760dbdf1e4fa": ["Aktualisiere T3 Code auf diesem Computer manuell auf ", ["version"], "."],
-  "baa85cad4a183e41": "Zu {model} bei {provider} wechseln?",
-  "1a97c35f3eda7e26": "Wechsel bestätigen",
-  "46752bdfca277f54": "Wechsel ablehnen",
-  "7ae5c0766183ba3f": "Angebot für Ersatzmodell schließen",
-  "e2cc09cedd093f52": "Wird in Desktop- und Webchats zur Bestätigung angeboten, wenn das Nutzungslimit des Anbieters des Standardmodells erreicht ist."
+  "5b4ad09511882b40": ["Zu ", ["model"], " bei ", ["provider"], " wechseln?"],
+  "f867f181b5462170": "Wechsel bestätigen",
+  "d99460842e78ee1d": "Wechsel ablehnen",
+  "17cc10e2dabca8e6": "Angebot für Ersatzmodell schließen",
+  "e3f0cf1f3b01e824": "Wird in Desktop- und Webchats zur Bestätigung angeboten, wenn das Nutzungslimit des Anbieters des Standardmodells erreicht ist."
 }
