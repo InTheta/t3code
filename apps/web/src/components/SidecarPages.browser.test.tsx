@@ -5,7 +5,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import type { FleetOverview, SidecarStatus } from "~/lib/sidecarApi";
-import { decideRequest, saveRetentionPolicy } from "~/lib/sidecarApi";
+import { decideRequest, saveRetentionPolicy, updateFleetTrack } from "~/lib/sidecarApi";
 import type { FleetTask } from "~/lib/fleetFlow";
 import type { ManagedRun } from "~/lib/managedRunDelivery";
 import { FleetBoard } from "./FleetBoard";
@@ -24,6 +24,7 @@ vi.mock(import("~/lib/sidecarApi"), async (original) => ({
   ...(await original()),
   saveRetentionPolicy: vi.fn(async () => ({ ok: true as const, policy: null })),
   decideRequest: vi.fn(async () => ({ ok: true as const })),
+  updateFleetTrack: vi.fn(async () => ({ ok: true as const })),
 }));
 
 const sha = "a".repeat(40);
@@ -176,6 +177,8 @@ it("shows the fleet as a pipeline and filters the tasks by state, attention and 
   await screen.getByLabelText("Search").fill("nothing like it");
   await expect.element(screen.getByText("No tasks match.")).toBeVisible();
 
+  await screen.getByRole("button", { name: "Clear filters" }).click();
+  await expect.element(screen.getByText("Showing 3 of 3")).toBeVisible();
   await screen.getByRole("button", { name: "Refresh" }).click();
   expect(refresh).toHaveBeenCalledTimes(1);
 });
@@ -214,7 +217,7 @@ const trackTask: FleetTask = {
         id: requestId,
         action: "Approve activation",
         grantor: "Will",
-        deadline: "2026-11-22T18:20:00+00:00",
+        deadline: "2020-11-22T18:20:00+00:00",
       },
     ],
     links: ["https://github.com/InTheta/omni-symphony-canary/issues/327"],
@@ -235,9 +238,64 @@ it("shows a track's status line and, when opened, why it is stopped and how to u
   await expect.element(screen.getByText("What it is doing")).toBeVisible();
   await expect.element(screen.getByText("Why it is stopped")).toBeVisible();
   await expect.element(screen.getByText("How to unblock")).toBeVisible();
-  await expect.element(screen.getByText("Deadline 2026-11-22T18:20:00+00:00")).toBeVisible();
+  await expect.element(screen.getByText("Deadline 2020-11-22T18:20:00+00:00")).toBeVisible();
   await screen.getByRole("button", { name: "I did this or granted it" }).click();
   expect(decideRequest).toHaveBeenCalledWith(requestId, "resolve", expect.anything());
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("opens an expired request directly and lets the operator dismiss it", async () => {
+  const refresh = vi.fn();
+  await using screen = await render(
+    <FleetBoard
+      overview={{ ...overview, tasks: [trackTask] }}
+      focusTask="GH-327"
+      focusRequest={requestId}
+      onRefresh={refresh}
+    />,
+  );
+  await expect.element(screen.getByText("Deadline passed")).toBeVisible();
+  await expect.element(screen.getByLabelText("Search")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Not needed" }).click();
+  expect(decideRequest).toHaveBeenLastCalledWith(requestId, "dismiss", expect.anything());
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a stale request link from showing decisions for a different request", async () => {
+  await using screen = await render(
+    <FleetBoard
+      overview={{ ...overview, tasks: [trackTask] }}
+      focusTask="GH-327"
+      focusRequest={"a".repeat(16)}
+      onRefresh={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText("This request is no longer open on GH-327.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Not needed" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("link", { name: "Show all requests for GH-327" }))
+    .toBeVisible();
+});
+
+it("discards a draft and saves only the changed track fields", async () => {
+  const refresh = vi.fn();
+  await using screen = await render(
+    <FleetBoard
+      overview={{ ...overview, tasks: [trackTask] }}
+      focusTask="GH-327"
+      onRefresh={refresh}
+    />,
+  );
+  await screen.getByLabelText("Track owner").fill("Initial draft");
+  await screen.getByRole("button", { name: "Discard changes" }).click();
+  await expect.element(screen.getByLabelText("Track owner")).toHaveValue("");
+  await screen.getByLabelText("Current or next action").fill("Check the sealed manifest");
+  await screen.getByRole("button", { name: "Save track" }).click();
+  expect(updateFleetTrack).toHaveBeenCalledWith(
+    "GH-327",
+    { doing: "Check the sealed manifest" },
+    expect.anything(),
+  );
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 

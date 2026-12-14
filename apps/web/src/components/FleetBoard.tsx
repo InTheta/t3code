@@ -160,7 +160,7 @@ function TrackEditor({
       className="mt-3 grid gap-2 rounded-md border p-3"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (Object.keys(changes).length === 0) return;
+        if (busy || Object.keys(changes).length === 0) return;
         setBusy(true);
         setError(null);
         const result = await updateFleetTrack(task, changes, new AbortController().signal);
@@ -174,6 +174,7 @@ function TrackEditor({
         <input
           className="rounded border bg-transparent p-2"
           value={owner}
+          disabled={busy}
           maxLength={80}
           onChange={(event) => setOwner(event.target.value)}
         />
@@ -183,16 +184,34 @@ function TrackEditor({
         <input
           className="rounded border bg-transparent p-2"
           value={doing}
+          disabled={busy}
           maxLength={280}
           onChange={(event) => setDoing(event.target.value)}
         />
       </label>
-      <button
-        className="justify-self-start rounded border px-3 py-1 disabled:opacity-50"
-        disabled={busy || Object.keys(changes).length === 0}
-      >
-        Save track
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          className="justify-self-start rounded border px-3 py-1 disabled:opacity-50"
+          disabled={busy || Object.keys(changes).length === 0}
+        >
+          {busy ? "Saving…" : "Save track"}
+        </button>
+        {Object.keys(changes).length > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            className="rounded border px-3 py-1"
+            onClick={() => {
+              setOwner(track.owner ?? "");
+              setDoing(track.doing ?? "");
+              setError(null);
+            }}
+          >
+            Discard changes
+          </button>
+        )}
+      </div>
       {error && (
         <p className="text-destructive" role="alert">
           {error}
@@ -215,11 +234,16 @@ function TrackPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const targeted = useRef<HTMLDivElement>(null);
+  const [openedAt] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Move DOM focus to the request selected by the Delivery link.
   useEffect(() => {
     if (focusRequest) targeted.current?.focus();
   }, [focusRequest]);
   if (!track) return null;
   const waiting = track.waitingOn;
+  const requests = focusRequest
+    ? track.openRequests.filter((request) => request.id === focusRequest)
+    : track.openRequests;
   const decide = async (id: string, decision: "resolve" | "dismiss") => {
     setBusy(id);
     setError(null);
@@ -242,15 +266,28 @@ function TrackPanel({
         </dd>
         <dt className="text-muted-foreground">How to unblock</dt>
         <dd className="grid gap-2">
-          {track.openRequests.length === 0 &&
+          {!focusRequest &&
+            track.openRequests.length === 0 &&
             (waiting?.kind === "human"
               ? "A person is needed, but no request was raised. Ask the agent to raise one."
               : waiting
                 ? `Nothing for you to do; ${waiting.who} holds this.`
                 : "Nothing is needed.")}
-          {track.openRequests.map((request) => (
+          {focusRequest && requests.length === 0 && (
+            <p role="status">This request is no longer open on {task.task}.</p>
+          )}
+          {focusRequest && track.openRequests.length > requests.length && (
+            <Link
+              className="underline"
+              to="/delivery"
+              search={{ view: "fleet", fleetTask: task.task }}
+            >
+              Show all requests for {task.task}
+            </Link>
+          )}
+          {requests.map((request) => (
             <div
-              className="rounded-md border p-2"
+              className={`rounded-md border p-2 ${request.id === focusRequest ? "border-warning" : ""}`}
               key={request.id}
               ref={request.id === focusRequest ? targeted : undefined}
               tabIndex={request.id === focusRequest ? -1 : undefined}
@@ -259,7 +296,12 @@ function TrackPanel({
                 <strong>{request.grantor}</strong> must: {request.action}
               </p>
               {request.deadline && (
-                <p className="text-muted-foreground">Deadline {request.deadline}</p>
+                <div>
+                  <p className="text-muted-foreground">Deadline {request.deadline}</p>
+                  {Date.parse(request.deadline) < openedAt && (
+                    <p className="text-warning">Deadline passed</p>
+                  )}
+                </div>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
@@ -398,69 +440,92 @@ export function FleetBoard({
           </Link>
         </div>
       )}
-      <ScopePanel overview={overview} />
+      {!focusTask && (
+        <>
+          <ScopePanel overview={overview} />
 
-      <FlowDiagram
-        flow={buildPipelineFlow(overview.summary.pipeline)}
-        label="Where tasks are in the pipeline"
-      />
-
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by state">
-        {FLEET_STATES.filter((state) => (overview.summary.byState[state] ?? 0) > 0).map((state) => (
-          <button
-            key={state}
-            type="button"
-            aria-pressed={states.has(state)}
-            className={`rounded-full border px-3 py-1 text-xs ${badge[state]} ${states.has(state) ? "bg-muted font-semibold" : ""}`}
-            onClick={() => toggle(state)}
-          >
-            {stateLabels[state]} · {overview.summary.byState[state]}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3 text-sm">
-        <label className="grid gap-1">
-          Needs attention
-          <select
-            aria-label="Needs attention"
-            className="rounded-md border bg-background p-2"
-            value={flag}
-            onChange={(event) => {
-              setFlag(event.target.value);
-              setShown(PAGE);
-            }}
-          >
-            <option value="">All tasks</option>
-            <option value="any-stale">Any stale flag ({staleTotal})</option>
-            {Object.entries(staleLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label} ({overview.summary.staleByFlag[key] ?? 0})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1">
-          Search
-          <input
-            aria-label="Search"
-            className="rounded-md border bg-transparent px-3 py-2"
-            value={text}
-            placeholder="Task, title, branch"
-            onChange={(event) => {
-              setText(event.target.value);
-              setShown(PAGE);
-            }}
+          <FlowDiagram
+            flow={buildPipelineFlow(overview.summary.pipeline)}
+            label="Where tasks are in the pipeline"
           />
-        </label>
-        <p className="pb-2 text-muted-foreground" role="status">
-          Showing {Math.min(shown, visible.length).toLocaleString()} of{" "}
-          {visible.length.toLocaleString()}
-        </p>
-      </div>
 
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by state">
+            {FLEET_STATES.filter((state) => (overview.summary.byState[state] ?? 0) > 0).map(
+              (state) => (
+                <button
+                  key={state}
+                  type="button"
+                  aria-pressed={states.has(state)}
+                  className={`rounded-full border px-3 py-1 text-xs ${badge[state]} ${states.has(state) ? "bg-muted font-semibold" : ""}`}
+                  onClick={() => toggle(state)}
+                >
+                  {stateLabels[state]} · {overview.summary.byState[state]}
+                </button>
+              ),
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3 text-sm">
+            <label className="grid gap-1">
+              Needs attention
+              <select
+                aria-label="Needs attention"
+                className="rounded-md border bg-background p-2"
+                value={flag}
+                onChange={(event) => {
+                  setFlag(event.target.value);
+                  setShown(PAGE);
+                }}
+              >
+                <option value="">All tasks</option>
+                <option value="any-stale">Any stale flag ({staleTotal})</option>
+                {Object.entries(staleLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label} ({overview.summary.staleByFlag[key] ?? 0})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              Search
+              <input
+                aria-label="Search"
+                className="rounded-md border bg-transparent px-3 py-2"
+                value={text}
+                placeholder="Task, title, branch"
+                onChange={(event) => {
+                  setText(event.target.value);
+                  setShown(PAGE);
+                }}
+              />
+            </label>
+            {(states.size > 0 || flag || text) && (
+              <button
+                className="rounded-md border px-3 py-2"
+                type="button"
+                onClick={() => {
+                  setStates(new Set());
+                  setText("");
+                  setFlag("");
+                  setShown(PAGE);
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+            <p className="pb-2 text-muted-foreground" role="status">
+              Showing {Math.min(shown, visible.length).toLocaleString()} of{" "}
+              {visible.length.toLocaleString()}
+            </p>
+          </div>
+        </>
+      )}
       {visible.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No tasks match.</p>
+        <p className="text-sm text-muted-foreground" role="status">
+          {focusTask
+            ? `${focusTask} is missing from the current Fleet overview. Refresh to check again.`
+            : "No tasks match."}
+        </p>
       ) : (
         <ul className="grid gap-2">
           {visible.slice(0, shown).map((task) => (
@@ -498,8 +563,15 @@ export function FleetBoard({
                     </span>
                   ))}
                 </summary>
+                {focusTask && focusRequest && !task.track && (
+                  <p role="status">This request is no longer open on {task.task}.</p>
+                )}
                 {task.track ? (
-                  <TrackPanel task={task} focusRequest={focusRequest} onRefresh={onRefresh} />
+                  <TrackPanel
+                    task={task}
+                    focusRequest={focusTask ? focusRequest : undefined}
+                    onRefresh={onRefresh}
+                  />
                 ) : (
                   <FlowDiagram flow={buildTaskFlow(task)} label={`${task.task} journey`} />
                 )}
