@@ -1079,3 +1079,46 @@ export function validateField(field: PolicyField, value: PolicyValue): string | 
 }
 
 export type { FleetState };
+
+const watcherStates = [
+  "ready",
+  "attention",
+  "starting",
+  "disabled",
+  "configuration_error",
+  "credential_unavailable",
+  "t3_unavailable",
+] as const;
+
+export function parseHandoffHealth(value: unknown) {
+  if (!isRecord(value)) return null;
+  const state = watcherStates.find((candidate) => candidate === value.state);
+  if (!state) return null;
+  const integer = (input: unknown) =>
+    typeof input === "number" && Number.isSafeInteger(input) && input >= 0 ? input : null;
+  const checked = integer(value.checked);
+  const retrying = integer(value.retrying);
+  if ((state === "ready" || state === "attention") && (checked === null || retrying === null))
+    return null;
+  const stalled: { reason: string; total: number }[] = [];
+  if (value.stalled !== undefined) {
+    if (!isRecord(value.stalled)) return null;
+    for (const [reason, raw] of Object.entries(value.stalled)) {
+      const total = integer(raw);
+      if (total === null || !/^[a-z_]{1,48}$/.test(reason)) return null;
+      if (total) stalled.push({ reason: reason.replaceAll("_", " "), total });
+    }
+  }
+  const age = integer(value.heartbeatAgeSeconds);
+  const freshness =
+    value.stale === true || (age !== null && age > 90)
+      ? "stale"
+      : value.stale === false && age !== null
+        ? "current"
+        : "unknown";
+  return { state, checked, retrying, stalled, age, freshness };
+}
+
+export async function readHandoffHealth(signal: AbortSignal) {
+  return parseHandoffHealth(await readJson("direct-handoffs", signal));
+}

@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
+import { matchesSidecar, readSidecarLaunch } from "./DesktopDeliverySidecar.ts";
 
 vi.mock("electron", () => ({}));
 vi.mock("@clerk/electron", () => ({ createClerkBridge: vi.fn() }));
@@ -118,6 +119,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           isPackaged: true,
           stateDir: "/isolated/userdata",
           configuredBackendPort: Option.some(3773),
+          branding: DesktopEnvironment.resolveDesktopAppBranding({
+            isDevelopment: false,
+            appVersion: "1.2.3",
+          }),
           defaultDesktopSettings: { serverExposureMode: "local-only" },
           ...stub.environment,
         } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
@@ -402,3 +407,26 @@ it.effect(
       );
     }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );
+
+it("uses the installed Windows sidecar mode without overriding an explicit route", () => {
+  const launcher = (mode: string, port = "43890") =>
+    ["param([switch]$WatchSidecar)", "$mode = '" + mode + "'", "$port = " + port].join("\r\n");
+  assert.deepEqual(readSidecarLaunch(launcher("Hybrid")), { mode: "hybrid", port: "43890" });
+  assert.deepEqual(readSidecarLaunch(launcher("Remote", "5001")), { mode: "fleet", port: "5001" });
+  assert.deepEqual(readSidecarLaunch(launcher("Local")), { mode: "local", port: "43890" });
+  assert.isUndefined(readSidecarLaunch(launcher("AppOnly")));
+  assert.isUndefined(readSidecarLaunch(launcher("Local"), "5001"));
+  assert.isUndefined(readSidecarLaunch(launcher("Hybrid", "65536")));
+  assert.isUndefined(readSidecarLaunch("not an installer launcher"));
+});
+
+it("requires both identities for Hybrid and accepts a fleet-only Remote", () => {
+  const local = { host: "windows" };
+  const fleet = { host: "dell" };
+  assert.isTrue(matchesSidecar("hybrid", { mode: "hybrid", local, fleet }));
+  assert.isFalse(matchesSidecar("hybrid", { mode: "hybrid", local, fleet: null }));
+  assert.isFalse(matchesSidecar("hybrid", { mode: "hybrid", fleet }));
+  assert.isTrue(matchesSidecar("fleet", { mode: "fleet", fleet }));
+  assert.isFalse(matchesSidecar("local", { mode: "fleet", fleet }));
+  assert.isFalse(matchesSidecar("local", { mode: "local", local: { host: "" } }));
+});

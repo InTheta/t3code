@@ -31,6 +31,13 @@ const input = {
 const callbackUrl = `http://127.0.0.1:54213/auth/callback?state=${"a".repeat(43)}&code=one-time-code&client_id=oaiapp_test`;
 
 describe("Codex desktop handoff", () => {
+  it("keeps private Stable sign-in links out of the Beta handler", () => {
+    const stable = { ...input, returnUrl: "t3code-stable://app/welcome" };
+    const link = codexAuthHandoffUrl(stable);
+    expect(readCodexAuthHandoff(link, "stable")).toEqual(stable);
+    expect(readCodexAuthHandoff(link, false)).toBeUndefined();
+    expect(readCodexAuthHandoff(codexAuthHandoffUrl(input), "stable")).toBeUndefined();
+  });
   it("keeps the hosted return route, account, and environment with the code in a fragment", () => {
     expect(readCodexAuthHandoff(codexAuthHandoffUrl(input), false)).toEqual(input);
     const delivery = codexAuthDeliveryUrl(input, callbackUrl);

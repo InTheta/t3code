@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { parseObserved } from "./sidecarApi";
+import { parseHandoffHealth, parseObserved } from "./sidecarApi";
 
 const sample = {
   version: 1,
@@ -49,4 +49,22 @@ it("returns null when activity is unavailable or the version is wrong", () => {
   expect(parseObserved({ ...sample, available: false })).toBeNull();
   expect(parseObserved({ ...sample, version: 2 })).toBeNull();
   expect(parseObserved("nope")).toBeNull();
+});
+
+it("distinguishes a stale ready report from a live watcher and older snapshots", () => {
+  const ready = { state: "ready", checked: 3, retrying: 1 };
+  expect(parseHandoffHealth(ready)?.freshness).toBe("unknown");
+  expect(parseHandoffHealth({ ...ready, heartbeatAgeSeconds: 90, stale: true })?.freshness).toBe(
+    "stale",
+  );
+  expect(parseHandoffHealth({ ...ready, heartbeatAgeSeconds: 2, stale: false })?.freshness).toBe(
+    "current",
+  );
+  expect(
+    parseHandoffHealth({ ...ready, state: "attention", stalled: { missing_output: 2 } })?.stalled,
+  ).toEqual([{ reason: "missing output", total: 2 }]);
+  expect(
+    parseHandoffHealth({ state: "disabled", heartbeatAgeSeconds: null, stale: false })?.state,
+  ).toBe("disabled");
+  expect(parseHandoffHealth({ ...ready, retrying: -1 })).toBeNull();
 });

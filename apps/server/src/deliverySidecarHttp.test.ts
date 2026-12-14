@@ -46,6 +46,8 @@ it("reads approved Delivery resources without forwarding client credentials", as
     expect((await send(resource, "GET", false)).status).toBe(403);
     expect((await send(resource, "POST")).status).toBe(404);
     expect((await send("pull-requests/org/repo%2Fextra/340")).status).toBe(404);
+    expect((await send("sidecar/direct-handoffs", "GET", false)).status).toBe(403);
+    expect((await send("sidecar/direct-handoffs", "PUT")).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
 
     const response = await send(`${resource}?ignored=yes`);
@@ -60,13 +62,14 @@ it("reads approved Delivery resources without forwarding client credentials", as
 
     expect((await send("managed-runs/85c0326b-52e0-46dc-899d-d451c5afb228")).status).toBe(200);
     expect((await send("sidecar/identity")).status).toBe(200);
+    expect((await send("sidecar/direct-handoffs")).status).toBe(200);
     vi.stubEnv("T3CODE_DELIVERY_SIDECAR_PORT", "");
     expect((await send("sidecar/identity", "GET", false)).status).toBe(403);
     const missing = await send("sidecar/identity");
     expect(missing.status).toBe(503);
     expect(await missing.json()).toEqual({ error: "sidecar_port_unconfigured" });
     expect((await send(resource)).status).toBe(404);
-    expect(upstream).toHaveBeenCalledTimes(3);
+    expect(upstream).toHaveBeenCalledTimes(4);
   } finally {
     await dispose();
     vi.unstubAllEnvs();

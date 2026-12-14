@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only operator screen, English only */
+import { Button } from "~/components/ui/button";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -117,13 +118,21 @@ function matches(
   states: ReadonlySet<string>,
   flag: string,
   text: string,
+  phase: string,
 ): boolean {
   if (states.size > 0 && !states.has(task.state)) return false;
   if (flag === "any-stale" ? task.stale.length === 0 : flag !== "" && !task.stale.includes(flag))
     return false;
+  if (
+    phase === "requests" ? !task.track?.openRequests.length : phase && task.track?.phase !== phase
+  )
+    return false;
   const needle = text.trim().toLowerCase();
   return (
     needle === "" ||
+    (task.track?.owner ?? "").toLowerCase().includes(needle) ||
+    (task.track?.waitingOn?.who ?? "").toLowerCase().includes(needle) ||
+    task.track?.openRequests.some((request) => request.grantor.toLowerCase().includes(needle)) ||
     task.task.toLowerCase().includes(needle) ||
     (task.title ?? "").toLowerCase().includes(needle) ||
     (task.publication?.branch ?? "").toLowerCase().includes(needle) ||
@@ -384,6 +393,7 @@ export function FleetBoard({
   onRefresh: () => void;
 }) {
   const [states, setStates] = useState<ReadonlySet<string>>(new Set());
+  const [phase, setPhase] = useState("");
   const [flag, setFlag] = useState("");
   const [text, setText] = useState("");
   const [shown, setShown] = useState(PAGE);
@@ -399,7 +409,7 @@ export function FleetBoard({
   }
 
   const visible = overview.tasks.filter((task) =>
-    focusTask ? task.task === focusTask : matches(task, states, flag, text),
+    focusTask ? task.task === focusTask : matches(task, states, flag, text, phase),
   );
   const alerts = new Map<string, NonNullable<Inbox["items"]>[number][]>();
   for (const item of inbox?.items ?? []) {
@@ -465,6 +475,29 @@ export function FleetBoard({
             )}
           </div>
 
+          {(phase || overview.tasks.some((task) => task.track)) && (
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Filter by track"
+            >
+              {Object.entries({ requests: "Open requests", ...phaseLabels }).map(([key, label]) => (
+                <Button
+                  key={key}
+                  type="button"
+                  size="sm"
+                  variant={phase === key ? "default" : "outline"}
+                  aria-pressed={phase === key}
+                  onClick={() => {
+                    setPhase(phase === key ? "" : key);
+                    setShown(PAGE);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-3 text-sm">
             <label className="grid gap-1">
               Needs attention
@@ -492,14 +525,14 @@ export function FleetBoard({
                 aria-label="Search"
                 className="rounded-md border bg-transparent px-3 py-2"
                 value={text}
-                placeholder="Task, title, branch"
+                placeholder="Task, repo, branch or person"
                 onChange={(event) => {
                   setText(event.target.value);
                   setShown(PAGE);
                 }}
               />
             </label>
-            {(states.size > 0 || flag || text) && (
+            {(states.size > 0 || flag || text || phase) && (
               <button
                 className="rounded-md border px-3 py-2"
                 type="button"
@@ -507,6 +540,7 @@ export function FleetBoard({
                   setStates(new Set());
                   setText("");
                   setFlag("");
+                  setPhase("");
                   setShown(PAGE);
                 }}
               >

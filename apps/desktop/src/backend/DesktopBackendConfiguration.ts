@@ -577,6 +577,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       cwd: environment.backendCwd,
       env: {
         ...backendChildEnvPatch(),
+        // A Stable launch from a Beta shell must not inherit its writable bridge.
+        ...(environment.branding.stageLabel === "Stable"
+          ? { T3CODE_DELIVERY_SIDECAR_PORT: "", T3CODE_HOME: environment.baseDir }
+          : {}),
         ELECTRON_RUN_AS_NODE: "1",
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),

@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 
 import { FleetBoard } from "~/components/FleetBoard";
 import { InboxPanel } from "~/components/InboxPanel";
+import { HandoffHealth } from "~/components/HandoffHealth";
 import { ManagedRunEvidence } from "~/components/ManagedRunEvidence";
 import { QualityPanel } from "~/components/QualityPanel";
 import { SidecarSettings } from "~/components/SidecarSettings";
@@ -229,6 +230,7 @@ function DeliveryPage() {
       <p className="mt-2 text-sm text-muted-foreground" role="status">
         {connection}
       </p>
+      {!loading && <HandoffHealth />}
       <nav className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="Delivery views">
         {views.map(([id, label]) => (
           <Link

@@ -38,6 +38,31 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("isolates private Stable even when started from a Beta shell", () =>
+    Effect.gen(function* () {
+      const launch = (appVersion: string) =>
+        makeEnvironment(
+          { platform: "win32", isPackaged: true, appVersion },
+          {
+            APPDATA: "/roaming",
+            T3CODE_HOME: "/existing",
+            T3CODE_PORT: "3773",
+            T3CODE_DESKTOP_APP_USER_MODEL_ID: "existing",
+          },
+        );
+      const beta = yield* launch("0.1.16-private-beta.1");
+      const stable = yield* launch("0.1.16-private-stable.1");
+      assert.equal(beta.appDataDirectory, "/roaming");
+      assert.equal(beta.stateDir, "/existing/userdata");
+      assert.equal(beta.displayName, "T3 Code (Beta)");
+      assert.equal(stable.appDataDirectory, "/roaming/t3code-stable");
+      assert.equal(stable.stateDir, "/Users/alice/.t3-stable/userdata");
+      assert.equal(stable.displayName, "T3 Code (Stable)");
+      assert.equal(stable.appUserModelId, "com.intheta.t3code.stable");
+      assert.equal(stable.configuredBackendPort._tag, "None");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

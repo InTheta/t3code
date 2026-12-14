@@ -4005,3 +4005,157 @@ it.effect("a run cancelled while its start is in flight never executes a step", 
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+// Use distinct synthetic revisions so stale approval and check signals cannot pass.
+const rejected = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const successor = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const atGate = (name: string) => (run: WorkflowRun) =>
+  run.status === "waiting" && run.detail === name;
+
+it.effect("Delivery retries a lost fix reply and carries both checks across restart", () =>
+  Effect.gen(function* () {
+    const { boot } = yield* harness();
+    const sends: string[] = [];
+    // Stand in for a receiver that retains accepted work even when its reply is lost.
+    const receipts = new Map<string, string>();
+    const review = workflow(
+      "regression",
+      { version: 1, payload: Schema.Struct({ candidate: Schema.String }), returns: Schema.String },
+      ({ candidate }) =>
+        Effect.gen(function* () {
+          const decision = yield* wait("adjudicate", {
+            returns: Schema.Struct({
+              candidate: Schema.Literal(candidate),
+              verified: Schema.Literal(true),
+            }),
+          });
+          if (Option.isNone(decision)) return yield* stop("no decision");
+          const revision = yield* step(
+            "owner-fix",
+            { returns: Schema.String, retry: { times: 1 } },
+            Effect.suspend(() => {
+              const key = "owner/fix/" + candidate;
+              sends.push(key);
+              const receipt = receipts.get(key);
+              if (receipt !== undefined) return Effect.succeed(receipt);
+              receipts.set(key, successor);
+              return Effect.fail("lost reply");
+            }),
+          );
+          const checked = yield* wait("recheck", {
+            returns: Schema.Struct({
+              candidate: Schema.Literal(revision),
+              "quiet-period-snapshot-and-websocket-recovery": Schema.Boolean,
+              "market-scope-and-block-progress": Schema.Boolean,
+            }),
+          });
+          if (Option.isNone(checked)) return yield* stop("no checks");
+          return checked.value["quiet-period-snapshot-and-websocket-recovery"] &&
+            checked.value["market-scope-and-block-progress"]
+            ? "reviewed"
+            : "held";
+        }),
+    );
+    const payload = { candidate: rejected };
+    const key = { idempotencyKey: "delivery/" + rejected };
+    const runId = yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const { runId } = yield* workflows.start("regression", payload, key);
+        yield* workflows.waitFor(runId, atGate("adjudicate"));
+        const address = { runId, wait: "adjudicate" };
+        const decision = { candidate: rejected, verified: true };
+        const results = yield* Effect.all(
+          [
+            workflows.signal(address, decision, { id: "decision" }),
+            workflows.signal(address, decision, { id: "decision" }),
+          ],
+          { concurrency: 2 },
+        );
+        assert.deepStrictEqual(results.toSorted(), ["already_delivered", "delivered"]);
+        yield* workflows.waitFor(runId, atGate("recheck"));
+        return runId;
+      }),
+      [review],
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        assert.equal((yield* workflows.start("regression", payload, key)).runId, runId);
+        yield* workflows.waitFor(runId, atGate("recheck"));
+        const address = { runId, wait: "recheck" };
+        const partial = {
+          candidate: successor,
+          "quiet-period-snapshot-and-websocket-recovery": true,
+        };
+        const full = { ...partial, "market-scope-and-block-progress": false };
+        yield* workflows
+          .signal(address, { ...full, candidate: rejected }, { id: "stale" })
+          .pipe(Effect.flip);
+        yield* workflows.signal(address, partial, { id: "missing" }).pipe(Effect.flip);
+        assert.equal(yield* workflows.signal(address, full, { id: "checks" }), "delivered");
+        const done = yield* workflows.waitFor(runId, status("completed", "paused"));
+        assert.deepStrictEqual([done.status, done.result], ["completed", "held"]);
+      }),
+      [review],
+    );
+    assert.deepStrictEqual(sends, ["owner/fix/" + rejected, "owner/fix/" + rejected]);
+    assert.equal(receipts.size, 1);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "Delivery with a pending approval leaves other work free and cancellation survives rollback",
+  () =>
+    Effect.gen(function* () {
+      const { boot } = yield* harness();
+      const gate = workflow("approval", { version: 1, payload: Schema.Struct({}) }, () =>
+        Effect.asVoid(ask("authorise", { title: "Proceed?", choices: ["Yes", "No"] })),
+      );
+      const runId = yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const { runId } = yield* workflows.start("approval", {}, { idempotencyKey: "held" });
+          yield* workflows.waitFor(runId, status("waiting"));
+          const other = yield* workflows.start("approval", {}, { idempotencyKey: "independent" });
+          yield* workflows.waitFor(other.runId, status("waiting"));
+          yield* workflows.answer(
+            other.runId,
+            "authorise",
+            { choice: "Yes" },
+            { label: "fixture" },
+          );
+          assert.equal(
+            (yield* workflows.waitFor(other.runId, status("completed", "paused"))).status,
+            "completed",
+          );
+          assert.equal((yield* workflows.get(runId)).run.status, "waiting");
+          yield* workflows.cancel(runId, "withdrawn");
+          return runId;
+        }),
+        [gate],
+      );
+      // Remove the definition, as an operator would when withdrawing a trial.
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          assert.equal((yield* workflows.get(runId)).run.status, "cancelled");
+          yield* workflows.start("approval", {}, { idempotencyKey: "new" }).pipe(Effect.flip);
+        }),
+        [],
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* workflows.answer(runId, "authorise", { choice: "Yes" });
+          assert.deepStrictEqual(yield* workflows.questions, []);
+          assert.equal(
+            (yield* workflows.start("approval", {}, { idempotencyKey: "held" })).runId,
+            runId,
+          );
+          assert.equal((yield* workflows.get(runId)).run.status, "cancelled");
+        }),
+        [gate],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

@@ -115,6 +115,7 @@ const withHarness = <A, E, R>(
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
   prepared = true,
+  options?: Parameters<typeof layerEnvironment>[1],
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -129,7 +130,7 @@ const withHarness = <A, E, R>(
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
-          Layer.provideMerge(layerEnvironment(baseDir)),
+          Layer.provideMerge(layerEnvironment(baseDir, options)),
         ),
       ),
     );
@@ -228,6 +229,20 @@ const withPackagedWslHarness = <A, E, R>(
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("DesktopBackendConfiguration", () => {
+  it.effect("clears the Beta sidecar port in private Stable backend launches", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const backend = yield* configuration.resolvePrimary;
+        assert.equal(backend.env.T3CODE_DELIVERY_SIDECAR_PORT, "");
+        assert.equal(backend.env.T3CODE_HOME, backend.bootstrap.t3Home);
+        assert.match(backend.bootstrap.t3Home ?? "", /[.]t3-stable$/);
+      }),
+      true,
+      { platform: "win32", appVersion: "0.1.16-private-stable.1" },
+    ),
+  );
+
   it.effect("resolvePrimary produces a stable scoped bootstrap token", () =>
     withHarness(
       Effect.gen(function* () {

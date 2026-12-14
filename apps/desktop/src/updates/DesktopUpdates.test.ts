@@ -35,6 +35,29 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
+  it.effect("disables private updates even with a configured feed", () =>
+    Effect.gen(function* () {
+      for (const channel of ["beta", "stable"]) {
+        const harness = makeHarness({
+          platform: "win32",
+          appVersion: `0.1.16-private-${channel}.1`,
+          policy: {
+            ...DesktopUpdatePolicy.unmanagedUpdatePolicy,
+            feedUrl: "https://example.invalid/",
+          },
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            assert.equal((yield* updates.getState).status, "disabled");
+            assert.isFalse((yield* updates.check("menu")).checked);
+          }),
+        ).pipe(Effect.provide(harness.layer));
+      }
+    }),
+  );
+
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>

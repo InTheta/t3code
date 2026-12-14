@@ -315,6 +315,27 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       }),
   );
 
+  it.effect("keeps private Windows installers independent and offline", () =>
+    Effect.gen(function* () {
+      const build = (version: string) =>
+        createBuildConfig("win", "nsis", version, false, true, undefined, undefined);
+      const beta = yield* build("0.1.16-private-beta.1");
+      const stable = yield* build("0.1.16-private-stable.1");
+      assert.equal(beta.appId, "com.t3tools.t3code");
+      assert.equal(beta.productName, "T3 Code (Beta)");
+      assert.equal(stable.appId, "com.intheta.t3code.stable");
+      assert.equal(stable.productName, "T3 Code (Stable)");
+      assert.isNull(beta.publish);
+      assert.isNull(stable.publish);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("omits update feeds for pull request preview builds", () =>
     Effect.gen(function* () {
       const preview = yield* createBuildConfig(

@@ -33,6 +33,7 @@ import { msg } from "gt-i18n";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
+import { privateDesktopChannel } from "../app/PrivateDesktopChannel.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -416,7 +417,14 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
-  const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const policy: DesktopUpdatePolicy.UpdatePolicy = privateDesktopChannel(environment.appVersion)
+    ? {
+        mode: "off",
+        feedUrl: undefined,
+        allowNightly: false,
+        message: "Private builds require a matching installer.",
+      }
+    : yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 

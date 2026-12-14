@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only operator screen, English only */
+import { Button } from "~/components/ui/button";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -38,9 +39,8 @@ export function CardAction({ item, onRefresh }: { item: InboxItem; onRefresh: ()
       else setError(result.message);
     } catch {
       setError("Could not confirm the change. Refresh to check the current status.");
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   return (
     <div className="grid justify-items-start gap-1">
@@ -120,6 +120,7 @@ function Item({ item, onRefresh }: { item: InboxItem; onRefresh: () => void }) {
 
 export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefresh: () => void }) {
   const [showDismissed, setShowDismissed] = useState(false);
+  const [priority, setPriority] = useState<Severity | null>(null);
   const [search, setSearch] = useState("");
   if (inbox === null) {
     return (
@@ -134,11 +135,16 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
   const query = search.trim().toLowerCase();
   const visible = inbox.items.filter(
     (item) =>
+      (!priority || item.severity === priority) &&
       Boolean(item.dismissed) === showDismissed &&
       (!query ||
-        [item.title, item.detail, item.kind.replaceAll("-", " ")].some((value) =>
-          value.toLowerCase().includes(query),
-        )),
+        [
+          item.title,
+          item.detail,
+          item.kind.replaceAll("-", " "),
+          inboxSearch(item.link)?.fleetTask ?? "",
+          inboxRequestId(item) ?? "",
+        ].some((value) => value.toLowerCase().includes(query))),
   );
   const groups = (["action", "warning", "info"] as const).map((severity) => ({
     severity,
@@ -168,6 +174,26 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
           Refresh
         </button>
       </div>
+      {(inbox.items.length > 1 || priority) && (
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Filter by priority"
+        >
+          {groups.map(({ severity }) => (
+            <Button
+              key={severity}
+              type="button"
+              size="sm"
+              variant={priority === severity ? "default" : "outline"}
+              aria-pressed={priority === severity}
+              onClick={() => setPriority(priority === severity ? null : severity)}
+            >
+              {heading[severity]}
+            </Button>
+          ))}
+        </div>
+      )}
       {(inbox.items.length > 1 || search) && (
         <div className="flex items-center gap-2 text-sm">
           <input
@@ -178,13 +204,16 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
             onChange={(event) => setSearch(event.target.value)}
             className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-2"
           />
-          {search && (
+          {(search || priority) && (
             <button
               type="button"
               className="rounded-md border px-3 py-1"
-              onClick={() => setSearch("")}
+              onClick={() => {
+                setSearch("");
+                setPriority(null);
+              }}
             >
-              Clear search
+              Clear filters
             </button>
           )}
         </div>
@@ -196,8 +225,8 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
       )}
       {visible.length === 0 && (
         <p className="rounded-lg border p-4 text-sm" role="status">
-          {query
-            ? "No items match your search."
+          {query || priority
+            ? "No items match your filters."
             : showDismissed
               ? "No dismissed alerts."
               : "Nothing is waiting on you."}
