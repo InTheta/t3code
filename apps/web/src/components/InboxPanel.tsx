@@ -24,28 +24,64 @@ const badge: Record<Severity, string> = {
 
 export function CardAction({ item, onRefresh }: { item: InboxItem; onRefresh: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = inboxRequestId(item);
   if (!requestId && !item.cardToken) return null;
-  const label = requestId ? "Not needed" : item.dismissed ? "Restore alert" : "Dismiss alert";
+  const label = requestId ? "Dismiss request" : item.dismissed ? "Restore alert" : "Dismiss alert";
+  const apply = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await manageInboxCard(item, new AbortController().signal);
+      if (result.ok) onRefresh();
+      else setError(result.message);
+    } catch {
+      setError("Could not confirm the change. Refresh to check the current status.");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="grid justify-items-start gap-1">
-      <button
-        className="rounded-md border px-3 py-1 disabled:opacity-50"
-        type="button"
-        disabled={busy}
-        aria-label={`${label}: ${item.title}`}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          const result = await manageInboxCard(item, new AbortController().signal);
-          if (result.ok) onRefresh();
-          else setError(result.message);
-          setBusy(false);
-        }}
-      >
-        {label}
-      </button>
+      {confirming ? (
+        <div className="grid max-w-xs gap-2 rounded-md border p-2">
+          <p>
+            Close this request as unnecessary? This may unblock the track without granting approval.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="rounded-md border px-3 py-1 disabled:opacity-50"
+              type="button"
+              disabled={busy}
+              onClick={apply}
+            >
+              {busy ? "Closing…" : "Close as unnecessary"}
+            </button>
+            <button
+              className="rounded-md border px-3 py-1 disabled:opacity-50"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+                setError(null);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          className="rounded-md border px-3 py-1 disabled:opacity-50"
+          type="button"
+          disabled={busy}
+          aria-label={`${label}: ${item.title}`}
+          onClick={requestId ? () => setConfirming(true) : apply}
+        >
+          {busy ? "Saving…" : label}
+        </button>
+      )}
       {error && (
         <p className="text-destructive" role="alert">
           {error}
@@ -84,18 +120,29 @@ function Item({ item, onRefresh }: { item: InboxItem; onRefresh: () => void }) {
 
 export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefresh: () => void }) {
   const [showDismissed, setShowDismissed] = useState(false);
+  const [search, setSearch] = useState("");
   if (inbox === null) {
     return (
-      <p className="mt-4 max-w-2xl text-sm" role="status">
-        The sidecar inbox is unavailable.
-      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        <p role="status">The sidecar inbox is unavailable.</p>
+        <button type="button" className="rounded-md border px-3 py-1" onClick={onRefresh}>
+          Retry
+        </button>
+      </div>
     );
   }
+  const query = search.trim().toLowerCase();
+  const visible = inbox.items.filter(
+    (item) =>
+      Boolean(item.dismissed) === showDismissed &&
+      (!query ||
+        [item.title, item.detail, item.kind.replaceAll("-", " ")].some((value) =>
+          value.toLowerCase().includes(query),
+        )),
+  );
   const groups = (["action", "warning", "info"] as const).map((severity) => ({
     severity,
-    items: inbox.items.filter(
-      (item) => item.severity === severity && Boolean(item.dismissed) === showDismissed,
-    ),
+    items: visible.filter((item) => item.severity === severity),
   }));
   const dismissedCount = inbox.items.filter((item) => item.dismissed).length;
   const notified = inbox.channels.filter((channel) => channel !== "stdout");
@@ -121,14 +168,39 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
           Refresh
         </button>
       </div>
+      {(inbox.items.length > 1 || search) && (
+        <div className="flex items-center gap-2 text-sm">
+          <input
+            type="search"
+            aria-label="Search inbox"
+            placeholder="Find a task, request or alert"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-2"
+          />
+          {search && (
+            <button
+              type="button"
+              className="rounded-md border px-3 py-1"
+              onClick={() => setSearch("")}
+            >
+              Clear search
+            </button>
+          )}
+        </div>
+      )}
       {inbox.configError && (
         <p className="text-sm text-destructive" role="alert">
           Notification settings are invalid and defaults are in use: {inbox.configError}
         </p>
       )}
-      {groups.every((group) => group.items.length === 0) && (
+      {visible.length === 0 && (
         <p className="rounded-lg border p-4 text-sm" role="status">
-          {showDismissed ? "No dismissed alerts." : "Nothing is waiting on you."}
+          {query
+            ? "No items match your search."
+            : showDismissed
+              ? "No dismissed alerts."
+              : "Nothing is waiting on you."}
         </p>
       )}
       {groups
@@ -136,6 +208,7 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
         .map((group) => (
           <div key={group.severity}>
             <h2 className="mb-2 font-medium">
+              {showDismissed ? "Dismissed · " : ""}
               {heading[group.severity]} · {group.items.length}
             </h2>
             <ul className="grid gap-2">

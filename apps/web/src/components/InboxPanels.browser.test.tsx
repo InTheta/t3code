@@ -78,6 +78,51 @@ it("links to the exact task and can restore a dismissed alert", async () => {
   await vi.waitFor(() => expect(refreshed).toHaveBeenCalled());
 });
 
+it("lets the operator find, review and cancel an obsolete request before closing it", async () => {
+  const request = {
+    id: "needs-human:1234567890abcdef",
+    kind: "needs-human",
+    severity: "action" as const,
+    title: "GH-327 rollout",
+    detail: "Expired sign-off",
+    link: "/delivery?view=fleet&fleetTask=GH-327&request=1234567890abcdef",
+  };
+  const refreshed = vi.fn();
+  vi.mocked(manageInboxCard).mockClear();
+  await using screen = await render(
+    <InboxPanel inbox={{ ...inbox, items: [...inbox.items, request] }} onRefresh={refreshed} />,
+  );
+  await screen.getByRole("searchbox", { name: "Search inbox" }).fill("gh-327");
+  await expect.element(screen.getByText("Needs you · 1")).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Open" }))
+    .toHaveAttribute("href", request.link);
+  const dismiss = screen.getByRole("button", { name: /Dismiss request/ });
+  await dismiss.click();
+  await expect.element(screen.getByText(/without granting approval/)).toBeVisible();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(manageInboxCard).not.toHaveBeenCalled();
+  await dismiss.click();
+  await screen.getByRole("button", { name: "Close as unnecessary" }).click();
+  await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(request, expect.anything()));
+  await vi.waitFor(() => expect(refreshed).toHaveBeenCalledTimes(1));
+});
+
+it("keeps a failed dismissal actionable and lets the operator retry the connection", async () => {
+  const refreshed = vi.fn();
+  vi.mocked(manageInboxCard).mockResolvedValueOnce({ ok: false, message: "Alert changed." });
+  {
+    await using screen = await render(<InboxPanel inbox={inbox} onRefresh={refreshed} />);
+    await screen.getByRole("button", { name: /Dismiss alert/ }).click();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent("Alert changed.");
+    await expect.element(screen.getByRole("button", { name: /Dismiss alert/ })).toBeEnabled();
+    expect(refreshed).not.toHaveBeenCalled();
+  }
+  await using screen = await render(<InboxPanel inbox={null} onRefresh={refreshed} />);
+  await screen.getByRole("button", { name: "Retry" }).click();
+  expect(refreshed).toHaveBeenCalledTimes(1);
+});
+
 it("says when nothing is waiting, when settings are bad and when the sidecar is away", async () => {
   {
     await using screen = await render(
