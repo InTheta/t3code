@@ -91,9 +91,7 @@ if ! git diff --quiet upstream/main -- .github; then finish workflow-drift ".git
 
 . "$SRC/env.sh"; export PATH="$WT/node_modules/.bin:$PATH"
 vp i >"$STATE/install.log" 2>&1 || finish failed "install failed, see $STATE/install.log (branch $BR kept)" 1
-vp run typecheck >"$STATE/typecheck.log" 2>&1 || finish failed "typecheck failed (branch $BR kept)" 1
-vp lint --report-unused-disable-directives >"$STATE/lint.log" 2>&1 || finish failed "lint failed (branch $BR kept)" 1
-vp fmt --check >"$STATE/fmt.log" 2>&1 || finish failed "format check failed (branch $BR kept)" 1
+vpr check >"$STATE/check.log" 2>&1 || finish failed "format, lint or type check failed (branch $BR kept)" 1
 
 # Plain (fast-forward) push of main: refuses automatically if main moved meanwhile. No force.
 git push -q origin "HEAD:refs/heads/main" 2>"$STATE/push.log" || finish failed "push of main refused, see $STATE/push.log (branch $BR kept)" 1
