@@ -33,9 +33,12 @@ if (!executable)
 const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch-check");
 
 const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-launch-"));
-const t3Home = NodePath.join(home, "t3");
-NodeFS.mkdirSync(NodePath.join(t3Home, "userdata"), { recursive: true });
-NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite"));
+// Windows Stable resolves this path from USERPROFILE and ignores T3CODE_HOME.
+// Beta follows T3CODE_HOME. Each invocation gets its own fresh fixture and logs.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launch script without an Effect runtime.
+const windows = process.platform === "win32";
+const t3Home = NodePath.join(home, windows ? ".t3-stable" : "t3");
+const stateDir = NodePath.join(t3Home, "userdata");
 
 // Packaged builds turn off Electron's Node inspector fuse, so Playwright's `_electron.launch`
 // (which attaches through `--inspect`) never connects. Chromium's DevTools port still works.
@@ -70,10 +73,37 @@ const waitForDevToolsEndpoint = (child: NodeChildProcess.ChildProcess) =>
     child.once("error", onError);
   });
 
-let step = "launching the app";
+let step = "seeding the isolated profile";
 let child: NodeChildProcess.ChildProcess | undefined;
 let browser: Browser | undefined;
 try {
+  NodeFS.mkdirSync(stateDir, { recursive: true });
+  NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(stateDir, "statev2.sqlite"));
+  // Suppress the first-launch CLI install. On Windows it changes the real user's
+  // registry PATH even when the app runs with a temporary USERPROFILE.
+  NodeFS.writeFileSync(NodePath.join(stateDir, "cli-command-first-launch"), "");
+
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (windows) {
+    // Windows env keys are case-insensitive. Node spawn can otherwise choose an
+    // inherited mixed-case spelling over the override.
+    for (const key of Object.keys(env)) {
+      if (
+        /^(USERPROFILE|HOME|APPDATA|LOCALAPPDATA|T3CODE_HOME|T3CODE_DELIVERY_SIDECAR_PORT)$/i.test(
+          key,
+        )
+      )
+        delete env[key];
+    }
+    env.USERPROFILE = home;
+    env.HOME = home;
+    env.APPDATA = NodePath.join(home, "AppData", "Roaming");
+    env.LOCALAPPDATA = NodePath.join(home, "AppData", "Local");
+    NodeFS.mkdirSync(env.APPDATA, { recursive: true });
+    NodeFS.mkdirSync(env.LOCALAPPDATA, { recursive: true });
+  }
+
+  step = "launching the app";
   child = NodeChildProcess.spawn(
     executable,
     [
@@ -84,10 +114,9 @@ try {
     ],
     {
       stdio: ["ignore", "inherit", "pipe"],
-      // HOME stays real: on macOS a fake HOME has no login keychain, and safeStorage blocks the
-      // main process on a keychain dialog. macOS keeps its Electron profile in the runner's HOME.
+      // Leave HOME unchanged on macOS so safeStorage can use the login keychain.
       env: {
-        ...process.env,
+        ...env,
         XDG_CONFIG_HOME: NodePath.join(home, ".config"),
         XDG_DATA_HOME: NodePath.join(home, ".local/share"),
         T3CODE_HOME: t3Home,
@@ -127,7 +156,7 @@ try {
   console.error(error instanceof Error ? error.message : error);
   try {
     NodeFS.mkdirSync(artifactsDir, { recursive: true });
-    const logs = NodePath.join(t3Home, "userdata/logs");
+    const logs = NodePath.join(stateDir, "logs");
     if (NodeFS.existsSync(logs)) {
       NodeFS.cpSync(logs, NodePath.join(artifactsDir, "logs"), { recursive: true });
       const serverLog = NodePath.join(logs, "server-child.log");
@@ -147,7 +176,10 @@ try {
     const exited = new Promise((resolve) => child?.once("exit", resolve));
     child.kill("SIGTERM");
     await Promise.race([exited, NodeTimersPromises.setTimeout(10_000, undefined, { ref: false })]);
-    child.kill("SIGKILL");
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await exited;
+    }
   }
   NodeFS.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 }
