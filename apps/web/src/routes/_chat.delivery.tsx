@@ -9,6 +9,7 @@ import {
 
 import type { ReactNode } from "react";
 
+import { SymphonyPanel, readSymphony } from "~/components/SymphonyPanel";
 import { FleetBoard } from "~/components/FleetBoard";
 import { InboxPanel } from "~/components/InboxPanel";
 import { HandoffHealth } from "~/components/HandoffHealth";
@@ -53,6 +54,7 @@ interface Delivery {
 const views = [
   ["inbox", "Inbox"],
   ["fleet", "Fleet"],
+  ["symphony", "Symphony"],
   ["evidence", "Run details"],
   ["quality", "Quality"],
   ["sidecar", "Storage & cleanup"],
@@ -184,6 +186,7 @@ function DeliveryPage() {
     run,
     fleetTask,
     request,
+    repository,
     view = ticket || run || pr ? "evidence" : "inbox",
   } = Route.useSearch();
   const {
@@ -191,6 +194,7 @@ function DeliveryPage() {
     pullRequestDelivery,
     managedRun,
     fleet,
+    symphony,
     sidecar,
     proposals,
     connection,
@@ -315,6 +319,14 @@ function DeliveryPage() {
       <div aria-busy={loading} inert={loading} className="min-w-0">
         {view === "inbox" && (
           <InboxPanel inbox={inbox} onRefresh={() => void router.invalidate()} />
+        )}
+        {view === "symphony" && (
+          <SymphonyPanel
+            key={JSON.stringify([repository, fleetTask, symphony])}
+            snapshot={symphony}
+            taskId={fleetTask}
+            repository={repository}
+          />
         )}
         {view === "fleet" && (
           <FleetBoard
@@ -497,7 +509,13 @@ export const Route = createFileRoute("/_chat/delivery")({
     view?: DeliveryView | undefined;
     fleetTask?: string | undefined;
     request?: string | undefined;
+    repository?: string | undefined;
   } => ({
+    repository:
+      typeof search.repository === "string" &&
+      /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(search.repository)
+        ? search.repository
+        : undefined,
     view: views.find(([id]) => id === search.view)?.[0],
     fleetTask:
       typeof search.fleetTask === "string" &&
@@ -533,6 +551,7 @@ export const Route = createFileRoute("/_chat/delivery")({
       pullRequestDelivery,
       managedRun,
       fleet,
+      symphony,
       sidecar,
       proposals,
       connection,
@@ -545,6 +564,7 @@ export const Route = createFileRoute("/_chat/delivery")({
       !deps.run && deps.pr ? readPullRequestDelivery(deps.pr, signal) : null,
       deps.run ? readManagedRunResult(deps.run, signal) : null,
       deps.view === "fleet" ? readFleetOverview(signal) : null,
+      deps.view === "symphony" ? readSymphony(signal) : null,
       deps.view === "sidecar" ? readSidecarStatus(signal) : null,
       deps.view === "sidecar" ? readProposals(signal) : null,
       readSidecarConnection(signal),
@@ -558,6 +578,7 @@ export const Route = createFileRoute("/_chat/delivery")({
       pullRequestDelivery,
       managedRun,
       fleet,
+      symphony,
       sidecar,
       proposals,
       connection,

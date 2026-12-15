@@ -1,3 +1,11 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Native HMAC signs the exact UTF-8 relay payload.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as FileSystem from "effect/FileSystem";
+import * as Clock from "effect/Clock";
+import * as Schema from "effect/Schema";
+import * as NodeOS from "node:os";
+
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -12,14 +20,15 @@ import {
 
 import { EnvironmentAuth } from "./auth/EnvironmentAuth.ts";
 
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const prefix = "/delivery-sidecar/v1/";
 const ticket = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const pullRequest = /^pull-requests\/[a-z0-9-]+\/(?!\.{1,2}\/)[a-z0-9_.-]+\/[1-9][0-9]*$/i;
 const managedRun = /^managed-runs\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sidecarRead =
-  /^sidecar\/(?:identity|direct-handoffs|observed|status|retention|overview|inbox|quality|retention\/proposals|tracks|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62}|needs-human|needs-human\/[0-9a-f]{16}|provenance\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+  /^sidecar\/(?:symphony|identity|direct-handoffs|observed|status|retention|overview|inbox|quality|retention\/proposals|tracks|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62}|needs-human|needs-human\/[0-9a-f]{16}|provenance\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const sidecarWrite =
-  /^sidecar\/(?:retention(?:\/proposals(?:\/[0-9a-f]{16})?)?|needs-human\/[0-9a-f]{16}|inbox\/[0-9a-f]{64}|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62})$/;
+  /^sidecar\/(?:symphony|retention(?:\/proposals(?:\/[0-9a-f]{16})?)?|needs-human\/[0-9a-f]{16}|inbox\/[0-9a-f]{64}|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62})$/;
 const maxPolicyBody = 4096;
 const headers = { "cache-control": "no-store" };
 
@@ -134,12 +143,46 @@ const writeSidecar = Effect.gen(function* () {
   ) {
     return HttpServerResponse.empty({ status: 400, headers });
   }
+  const actor = session.value.subject.slice(0, 64);
+  const signed: Record<string, string> = {};
+  if (resource === "sidecar/symphony") {
+    if (
+      !("action" in body.value) ||
+      !["check", "run", "save"].includes(String(body.value.action))
+    ) {
+      return HttpServerResponse.empty({ status: 400, headers });
+    }
+    if (body.value.action === "run" && !session.value.scopes.includes("source-control:write")) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Marking a tracker issue ready requires source-control write access." },
+        { status: 403, headers },
+      );
+    }
+    const key = yield* FileSystem.FileSystem.pipe(
+      Effect.flatMap((fs) => fs.readFileString(NodeOS.homedir() + "/.t3-symphony.key")),
+      Effect.provide(NodeFileSystem.layer),
+      Effect.option,
+    );
+    if (Option.isNone(key) || !/^[a-f0-9]{64}$/.test(key.value.trim())) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Pair this T3 server with the Symphony host before operating it." },
+        { status: 403, headers },
+      );
+    }
+    const encoded = yield* encodeJson(body.value).pipe(Effect.option);
+    if (Option.isNone(encoded)) return HttpServerResponse.empty({ status: 400, headers });
+    const stamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1000));
+    signed["x-symphony-time"] = stamp;
+    signed["x-symphony-signature"] = NodeCrypto.createHmac("sha256", key.value.trim())
+      .update(stamp + "\n" + actor + "\n" + encoded.value)
+      .digest("hex");
+  }
   const client = yield* HttpClient.HttpClient;
   const response = yield* HttpClientRequest.put(
     `http://127.0.0.1:${port}${prefix}${resource}`,
   ).pipe(
     // The sidecar records who decided from this header; the browser cannot set it.
-    HttpClientRequest.setHeader("x-operator-subject", session.value.subject.slice(0, 64)),
+    HttpClientRequest.setHeaders({ ...signed, "x-operator-subject": actor }),
     HttpClientRequest.bodyJson(body.value),
     Effect.flatMap((outbound) => client.execute(outbound)),
     Effect.flatMap((result) =>

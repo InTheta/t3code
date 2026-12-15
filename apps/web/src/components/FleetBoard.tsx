@@ -873,6 +873,21 @@ export function FleetBoard({
                     </span>
                     {step && <span className="mt-2 block">{step}</span>}
                   </summary>
+                  {/^GH-[1-9][0-9]*$/.test(task.task) &&
+                    !focusRequest &&
+                    (!task.track || task.hasRepositoryTask) && (
+                      <Link
+                        className="my-2 inline-flex rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                        to="/delivery"
+                        search={{
+                          view: "symphony",
+                          fleetTask: task.task,
+                          repository: task.repository ?? undefined,
+                        }}
+                      >
+                        Run with Symphony
+                      </Link>
+                    )}
                   {focusTask && focusRequest && !task.track && (
                     <p role="status">This request is no longer open on {task.task}.</p>
                   )}

@@ -50,6 +50,8 @@ it("reads approved Delivery resources without forwarding client credentials", as
     expect((await send("sidecar/observed", "GET", false)).status).toBe(403);
     expect((await send("sidecar/direct-handoffs", "PUT")).status).toBe(404);
     expect((await send("sidecar/observed", "PUT")).status).toBe(404);
+    expect((await send("sidecar/symphony", "GET", false)).status).toBe(403);
+    expect((await send("sidecar/symphony/other")).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
 
     const response = await send(`${resource}?ignored=yes`);
@@ -146,6 +148,33 @@ it("serves sidecar status reads and writes retention only for operators", async 
     ).toBe(404);
     expect(upstream).toHaveBeenCalledTimes(7);
 
+    expect(
+      (
+        await handler(
+          new Request(base + "symphony", {
+            method: "PUT",
+            headers: { authorization: "Bearer reader" },
+            body: "{}",
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    const launch = JSON.stringify({ action: "run" });
+    expect(
+      (
+        await handler(
+          new Request(base + "symphony", {
+            method: "PUT",
+            headers: {
+              authorization: "Bearer operator",
+              "content-type": "application/json",
+              "content-length": String(launch.length),
+            },
+            body: launch,
+          }),
+        )
+      ).status,
+    ).toBe(403);
     expect((await put("reader", '{"snapshot_days":3}')).status).toBe(403);
     expect(
       (await handler(new Request(`${base}retention`, { method: "PUT", body: "{}" }))).status,
