@@ -272,7 +272,11 @@ function parseScope(value: unknown): FleetScope | null {
 
 function parseTask(value: unknown): FleetTask | null {
   if (!isRecord(value) || typeof value.task !== "string") return null;
-  const track = parseTrack(value);
+  const linked = value.track;
+  const track =
+    isRecord(linked) && linked.id === value.task && str(linked.state)
+      ? parseTrack({ ...linked, source: "track", phase: linked.state })
+      : parseTrack(value);
   if (!(track ? /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/ : /^GH-[1-9][0-9]*$/).test(value.task))
     return null;
   const state = FLEET_STATES.find((item) => item === value.state);
@@ -303,6 +307,7 @@ function parseTask(value: unknown): FleetTask | null {
     : null;
   const workspace = isRecord(value.workspace) ? value.workspace : {};
   return {
+    hasRepositoryTask: value.source !== "track",
     task: value.task,
     title: str(value.title),
     repository: str(value.repository),
@@ -378,33 +383,66 @@ async function readJson(path: string, signal: AbortSignal): Promise<unknown> {
   }
 }
 
-export async function readSidecarConnection(signal: AbortSignal): Promise<string> {
+export interface SidecarConnection {
+  mode: "local" | "hybrid" | "fleet" | null;
+  hosts: { role: "local" | "fleet"; name: string; build: string | null }[];
+  problem: string | null;
+}
+
+function disconnected(problem: string): SidecarConnection {
+  return { mode: null, hosts: [], problem };
+}
+
+export function parseSidecarConnection(identity: unknown): SidecarConnection {
+  if (
+    !isRecord(identity) ||
+    (identity.mode !== "local" && identity.mode !== "hybrid" && identity.mode !== "fleet")
+  )
+    return disconnected("The sidecar did not identify itself. Check the service before acting.");
+  const mode = identity.mode;
+  const hosts: SidecarConnection["hosts"] = [];
+  for (const role of ["local", "fleet"] as const) {
+    if (mode !== "hybrid" && role !== mode) continue;
+    const host = identity[role];
+    if (isRecord(host) && typeof host.host === "string" && host.host.trim()) {
+      const sha = str(host.buildSha);
+      hosts.push({
+        role,
+        name: host.host.trim(),
+        build: sha && /^[a-f0-9]{7,64}$/i.test(sha) ? sha.slice(0, 12) : null,
+      });
+    }
+  }
+  const localMissing = mode !== "fleet" && !hosts.some((h) => h.role === "local");
+  const remoteMissing =
+    mode !== "local" && (identity.fleetError != null || !hosts.some((h) => h.role === "fleet"));
+  return {
+    mode,
+    hosts,
+    problem: localMissing
+      ? "Local service unavailable. Check the desktop sidecar and refresh."
+      : remoteMissing
+        ? "Shared service unavailable. Check the VPN and remote connection before retrying."
+        : null,
+  };
+}
+
+export async function readSidecarConnection(signal: AbortSignal): Promise<SidecarConnection> {
   try {
     const response = await fetchDeliverySidecar("/delivery-sidecar/v1/sidecar/identity", signal);
     if (response.status === 503 && (await response.json()).error === "sidecar_port_unconfigured")
-      return "Set T3CODE_DELIVERY_SIDECAR_PORT on the T3 server and restart T3 to load it.";
+      return disconnected(
+        "No sidecar configured. Start T3 with a sidecar or set T3CODE_DELIVERY_SIDECAR_PORT on the server.",
+      );
     if (response.status === 401 || response.status === 403)
-      return "This session needs permission to read Delivery.";
-    if (response.status === 502) return "T3 could not reach the sidecar at its configured port.";
-    if (!response.ok) return "Sidecar identity is unavailable on this server.";
-    const identity: unknown = await response.json();
-    if (!isRecord(identity)) return "Sidecar returned an unrecognized identity.";
-    const hosts = [];
-    for (const role of ["local", "fleet"] as const) {
-      const host = identity[role];
-      if (isRecord(host) && typeof host.host === "string") {
-        const build =
-          typeof host.buildSha === "string" ? host.buildSha.slice(0, 12) : "unknown build";
-        hosts.push(role + " " + host.host + " (" + build + ")");
-      }
-    }
-    if (identity.fleetError != null)
-      hosts.push("Dell or remote fleet connection failed. Check the configured tunnel.");
-    return hosts.length
-      ? [str(identity.mode), ...hosts].filter(Boolean).join(" · ")
-      : "Sidecar identity is unavailable.";
+      return disconnected("This session needs permission to read Delivery.");
+    if (!response.ok)
+      return disconnected("T3 could not reach the sidecar. Check the service and refresh.");
+    return parseSidecarConnection(await response.json());
   } catch {
-    return "T3 could not read the sidecar identity.";
+    return disconnected(
+      "T3 could not read the sidecar identity. Check the connection and refresh.",
+    );
   }
 }
 
@@ -472,12 +510,18 @@ export interface InboxItem {
   readonly taskId?: string | null;
   readonly expired?: boolean;
   readonly stale?: boolean;
+  readonly taskOwner?: string | null;
+  readonly ignoredBy?: string | null;
+  readonly ignoredAt?: string | null;
+  readonly requestId?: string | null;
+  readonly threadId?: string | null;
   readonly cardToken?: string | null;
   readonly dismissed?: boolean;
 }
 export interface Inbox {
   readonly generatedAt: string;
   readonly items: readonly InboxItem[];
+  readonly partial?: boolean;
   readonly truncated: boolean;
   readonly channels: readonly string[];
   readonly configError: string | null;
@@ -534,6 +578,11 @@ export function parseInbox(value: unknown): Inbox | null {
       expired: entry.expired === true,
       stale: entry.stale === true,
       taskId: str(entry.taskId),
+      taskOwner: str(entry.taskOwner),
+      ignoredBy: entry.dismissed === true ? str(entry.ignoredBy) : null,
+      ignoredAt: entry.dismissed === true ? str(entry.ignoredAt) : null,
+      requestId: str(entry.requestId),
+      threadId: str(entry.threadId),
       cardToken: str(entry.cardToken),
       dismissed: entry.dismissed === true,
     });
@@ -541,7 +590,8 @@ export function parseInbox(value: unknown): Inbox | null {
   return {
     generatedAt: str(value.generatedAt) ?? "",
     items,
-    truncated: value.truncated === true,
+    partial: value.partial === true || items.length !== value.items.length,
+    truncated: value.truncated === true || items.length !== value.items.length,
     channels: Array.isArray(value.channels)
       ? value.channels.filter((c): c is string => typeof c === "string")
       : [],
@@ -958,21 +1008,24 @@ async function putSidecar(
   resource: string,
   body: unknown,
   signal: AbortSignal,
+  verify?: (signal: AbortSignal) => Promise<boolean>,
 ): Promise<ActionResult> {
-  try {
-    const response = await sendDeliverySidecar(
-      `/delivery-sidecar/v1/sidecar/${resource}`,
-      JSON.stringify(body),
-      signal,
-    );
+  const response = await sendDeliverySidecar(
+    `/delivery-sidecar/v1/sidecar/${resource}`,
+    JSON.stringify(body),
+    signal,
+  ).catch(() => null);
+  if (response?.ok) return { ok: true };
+  if (response && (!verify || response.status < 500)) {
     const reply: unknown = await response.json().catch(() => null);
-    return response.ok ? { ok: true } : { ok: false, message: failure(response.status, reply) };
-  } catch {
-    return {
-      ok: false,
-      message: "This app could not reach its own T3 server (it may be restarting). Try again.",
-    };
+    return { ok: false, message: failure(response.status, reply) };
   }
+  // A lost reply can follow a committed change. Observe once, never repeat the write.
+  if (verify && (await verify(AbortSignal.timeout(5000)))) return { ok: true };
+  return {
+    ok: false,
+    message: "Could not confirm the change. Refresh and check the original item before retrying.",
+  };
 }
 
 /** A person says a request an agent raised is done (resolve) or no longer needed (dismiss). */
@@ -981,7 +1034,17 @@ export function decideRequest(
   decision: "resolve" | "dismiss",
   signal: AbortSignal,
 ): Promise<ActionResult> {
-  return putSidecar(`needs-human/${id}`, { decision }, signal);
+  const path = `needs-human/${id}`;
+  return putSidecar(path, { decision }, signal, async (check) => {
+    const data = await readJson(path, check);
+    return (
+      isRecord(data) &&
+      data.version === 1 &&
+      isRecord(data.request) &&
+      data.request.id === id &&
+      data.request.status === (decision === "resolve" ? "resolved" : "dismissed")
+    );
+  });
 }
 
 export function proposeCleanup(signal: AbortSignal): Promise<ActionResult> {
@@ -1013,6 +1076,22 @@ export function manageInboxCard(item: InboxItem, signal: AbortSignal): Promise<A
     `inbox/${item.cardToken}`,
     { decision: item.dismissed ? "restore" : "dismiss" },
     signal,
+    async (check) => {
+      const data = await readJson("inbox", check);
+      return (
+        isRecord(data) &&
+        data.version === 1 &&
+        !data.partial &&
+        Array.isArray(data.items) &&
+        data.items.some(
+          (entry: unknown) =>
+            isRecord(entry) &&
+            entry.id === item.id &&
+            entry.cardToken === item.cardToken &&
+            entry.dismissed === !item.dismissed,
+        )
+      );
+    },
   );
 }
 

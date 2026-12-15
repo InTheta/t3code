@@ -122,6 +122,7 @@ export interface FleetTask {
   readonly snapshots: number;
   readonly idleDays: number;
   readonly lastActivity: string | null;
+  readonly hasRepositoryTask?: boolean;
   readonly track?: FleetTrack | null | undefined;
   readonly statuses?: FleetStatuses | null | undefined;
 }

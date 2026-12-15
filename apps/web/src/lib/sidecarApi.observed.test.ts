@@ -1,6 +1,11 @@
 import { expect, it } from "vite-plus/test";
 
-import { parseHandoffHealth, parseObserved } from "./sidecarApi";
+import {
+  parseHandoffHealth,
+  parseObserved,
+  parseInbox,
+  parseSidecarConnection,
+} from "./sidecarApi";
 
 const sample = {
   version: 1,
@@ -67,4 +72,44 @@ it("distinguishes a stale ready report from a live watcher and older snapshots",
     parseHandoffHealth({ state: "disabled", heartbeatAgeSeconds: null, stale: false })?.state,
   ).toBe("disabled");
   expect(parseHandoffHealth({ ...ready, retrying: -1 })).toBeNull();
+});
+
+it("keeps a responder distinct from an owner, with audit details only while ignored", () => {
+  const card = {
+    id: "id",
+    title: "Check",
+    severity: "action",
+    owner: "Reviewer",
+    taskOwner: "Alex",
+    ignoredAt: "2026-12-15T00:00:00Z",
+    ignoredBy: "Sam",
+  };
+  const result = parseInbox({
+    version: 1,
+    items: [card, { ...card, id: "id2", dismissed: true }, { id: "broken" }],
+  });
+  expect(result?.truncated).toBe(true);
+  expect(result?.items[0]).toMatchObject({
+    owner: "Reviewer",
+    taskOwner: "Alex",
+    ignoredBy: null,
+    ignoredAt: null,
+  });
+  expect(result?.items[1]).toMatchObject({ ignoredBy: "Sam", ignoredAt: card.ignoredAt });
+});
+
+it("does not mistake one reachable host for a healthy hybrid workspace", () => {
+  const local = { host: "office", buildSha: "a".repeat(40) };
+  const fleet = { host: "shared" };
+  const partial = parseSidecarConnection({ mode: "hybrid", local });
+  expect(partial.problem).toContain("Shared service");
+  expect(partial.hosts[0]?.build).toBe("a".repeat(12));
+  expect(parseSidecarConnection({ mode: "hybrid", local, fleet }).problem).toBeNull();
+  expect(
+    parseSidecarConnection({ mode: "hybrid", local, fleet, fleetError: 503 }).problem,
+  ).toBeTruthy();
+  expect(parseSidecarConnection({ mode: "fleet", fleet }).problem).toBeNull();
+  expect(parseSidecarConnection({ mode: "local", local }).problem).toBeNull();
+  expect(parseSidecarConnection({ mode: "local", fleet }).problem).toBeTruthy();
+  expect(parseSidecarConnection({ mode: "unknown", local }).problem).toBeTruthy();
 });

@@ -406,9 +406,12 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
           ))}
         </div>
       </div>
-      {inbox.truncated && (
+      {(inbox.partial || inbox.truncated) && (
         <p role="status" className="border-l-2 border-warning bg-warning/10 px-3 py-2">
-          Only part of the inbox is shown. Counts and filters apply to loaded alerts only.
+          {inbox.partial
+            ? "Some inbox data could not be loaded."
+            : "Only part of the inbox is shown."}{" "}
+          Counts and filters apply to loaded alerts only.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -497,7 +500,7 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
             ? "No loaded alerts match your filters."
             : ignored
               ? "No ignored alerts in this list."
-              : inbox.truncated
+              : inbox.partial || inbox.truncated
                 ? "No active alerts in the loaded portion."
                 : ignoredCount
                   ? "All loaded alerts are in Ignored. Requests may still need a decision."

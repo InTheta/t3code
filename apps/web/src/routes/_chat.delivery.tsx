@@ -52,10 +52,10 @@ interface Delivery {
 
 const views = [
   ["inbox", "Inbox"],
-  ["fleet", "Fleet · tasks"],
+  ["fleet", "Fleet"],
   ["evidence", "Run details"],
   ["quality", "Quality"],
-  ["sidecar", "Sidecar settings"],
+  ["sidecar", "Storage & cleanup"],
 ] as const;
 type DeliveryView = (typeof views)[number][0];
 
@@ -199,8 +199,13 @@ function DeliveryPage() {
     observed,
     provenance,
   } = Route.useLoaderData();
-  const waiting =
-    inbox?.items.filter((item) => item.severity === "action" && !item.dismissed).length ?? 0;
+  const visibleCount = inbox?.items.filter((item) => !item.dismissed).length ?? 0;
+  const source = connection.hosts.find(
+    (host) => host.role === (connection.mode === "local" ? "local" : "fleet"),
+  );
+  const generated = inbox && Date.parse(inbox.generatedAt);
+  const refreshed =
+    typeof generated === "number" && Number.isFinite(generated) ? new Date(generated) : null;
   const loading = useRouterState({ select: (state) => state.isLoading });
   const ciStatus =
     delivery?.ci.status === "passed" && delivery.ci.head !== delivery.pullRequest.head
@@ -225,57 +230,93 @@ function DeliveryPage() {
 
   return (
     <main className="min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 sm:px-7">
-      <div className="flex max-w-5xl items-center justify-between">
-        <h1 className="text-xl font-semibold tracking-tight">Delivery</h1>
-        <button
-          className="rounded-md border px-3 py-1 text-sm"
-          onClick={() => void router.invalidate()}
-        >
-          Refresh
-        </button>
-      </div>
-      <details className="mt-1 max-w-5xl text-sm text-muted-foreground">
-        <summary className="cursor-pointer py-1">
-          {/^(local|hybrid|fleet) · /.test(connection) && !connection.includes("failed")
-            ? "Connected services"
-            : "Check sidecar connection"}
-        </summary>
-        <p className="break-words py-1" role="status">
-          {connection}
-        </p>
-      </details>
-      {!loading && <HandoffHealth />}
-      <nav
-        className="mt-3 flex max-w-5xl flex-wrap gap-x-4 border-b text-sm"
-        aria-label="Delivery views"
-      >
-        {views.map(([id, label]) => (
-          <Link
-            key={id}
-            to="/delivery"
-            search={{ view: id }}
-            aria-current={view === id ? "page" : undefined}
-            className={`border-b-2 py-2 ${view === id ? "border-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-          >
-            {label}
-            {id === "inbox" && waiting > 0 ? ` · ${waiting}` : ""}
-          </Link>
-        ))}
-      </nav>
-      {view === "inbox" &&
-        (loading ? (
-          <p className="mt-4 text-sm" role="status">
-            Loading inbox…
+      <header className="grid max-w-5xl gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold tracking-tight">Delivery</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            {refreshed && (
+              <time dateTime={refreshed.toISOString()} className="text-xs text-muted-foreground">
+                Inbox snapshot ·{" "}
+                {refreshed.toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+            )}
+            <button
+              type="button"
+              className="rounded-md border bg-background px-3 py-1 text-sm hover:bg-muted disabled:opacity-60"
+              disabled={loading}
+              onClick={() => void router.invalidate()}
+            >
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-start gap-x-5 gap-y-1 text-xs">
+          <details className="min-w-0">
+            <summary className="cursor-pointer py-1 text-muted-foreground">
+              <span className={connection.problem ? "font-medium text-warning" : "text-foreground"}>
+                {connection.problem
+                  ? "Check connection"
+                  : connection.mode === "local"
+                    ? "Local workspace"
+                    : "Shared workspace"}
+              </span>
+              {source && <span className="wrap-anywhere"> · {source.name}</span>}
+            </summary>
+            <ul className="grid gap-1 py-2">
+              {connection.hosts.map((host) => (
+                <li key={host.role} className="wrap-anywhere">
+                  {host.role === "local" ? "Local activity" : "Shared tasks"} · {host.name} ·{" "}
+                  <code>{host.build ?? "Unknown build"}</code>
+                </li>
+              ))}
+            </ul>
+            <p className="max-w-md text-muted-foreground">
+              {connection.mode === "hybrid"
+                ? "The local watcher follows handoffs. Your team shares the remote inbox and task list."
+                : connection.mode === "fleet"
+                  ? "This workspace runs on a remote server."
+                  : connection.mode === "local"
+                    ? "This workspace uses the local sidecar."
+                    : "The source could not be verified."}
+            </p>
+          </details>
+          <HandoffHealth key={connection.mode ?? "unknown"} />
+        </div>
+        {connection.problem && (
+          <p role="status" className="rounded-md border border-warning/40 px-3 py-2 text-sm">
+            {connection.problem}
           </p>
-        ) : (
+        )}
+        <nav className="flex flex-wrap gap-x-5 border-b text-sm" aria-label="Delivery views">
+          {views.map(([id, label]) => (
+            <Link
+              key={id}
+              to="/delivery"
+              search={{ view: id }}
+              aria-current={view === id ? "page" : undefined}
+              className={`flex items-center gap-2 border-b-2 py-2 ${view === id ? "border-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              {label}
+              {id === "inbox" && inbox && visibleCount > 0 && (
+                <span className="rounded bg-muted px-1.5 text-xs tabular-nums">
+                  {visibleCount}
+                  {inbox.partial || inbox.truncated ? "+" : ""}
+                </span>
+              )}
+            </Link>
+          ))}
+        </nav>
+      </header>
+      <div aria-busy={loading} inert={loading} className="min-w-0">
+        {view === "inbox" && (
           <InboxPanel inbox={inbox} onRefresh={() => void router.invalidate()} />
-        ))}
-      {view === "fleet" &&
-        (loading ? (
-          <p className="mt-4 text-sm" role="status">
-            Reading the fleet overview…
-          </p>
-        ) : (
+        )}
+        {view === "fleet" && (
           <FleetBoard
             overview={fleet}
             inbox={inbox}
@@ -283,32 +324,23 @@ function DeliveryPage() {
             focusRequest={request}
             onRefresh={() => void router.invalidate()}
           />
-        ))}
-      {view === "quality" &&
-        (loading ? (
-          <p className="mt-4 text-sm" role="status">
-            Checking the record…
-          </p>
-        ) : (
+        )}
+        {view === "quality" && (
           <QualityPanel
             quality={quality}
             observed={observed}
             trace={provenance}
             onRefresh={() => void router.invalidate()}
           />
-        ))}
-      {view === "sidecar" &&
-        (loading ? (
-          <p className="mt-4 text-sm" role="status">
-            Reading the sidecar…
-          </p>
-        ) : (
+        )}
+        {view === "sidecar" && (
           <SidecarSettings
             status={sidecar}
             proposals={proposals}
             onChanged={() => void router.invalidate()}
           />
-        ))}
+        )}
+      </div>
       {view === "evidence" && (
         <>
           <form
@@ -494,25 +526,46 @@ export const Route = createFileRoute("/_chat/delivery")({
     trace: search.trace,
     view: search.view,
   }),
-  loader: async ({ abortController, deps }) => ({
-    delivery:
-      !deps.run && !deps.pr && deps.ticket
-        ? await readDelivery(deps.ticket, abortController.signal)
-        : null,
-    pullRequestDelivery:
-      !deps.run && deps.pr ? await readPullRequestDelivery(deps.pr, abortController.signal) : null,
-    managedRun: deps.run ? await readManagedRunResult(deps.run, abortController.signal) : null,
-    fleet: deps.view === "fleet" ? await readFleetOverview(abortController.signal) : null,
-    sidecar: deps.view === "sidecar" ? await readSidecarStatus(abortController.signal) : null,
-    proposals: deps.view === "sidecar" ? await readProposals(abortController.signal) : null,
-    connection: await readSidecarConnection(abortController.signal),
-    inbox: await readInbox(abortController.signal),
-    quality: deps.view === "quality" ? await readQuality(abortController.signal) : null,
-    observed: deps.view === "quality" ? await readObserved(abortController.signal) : null,
-    provenance:
-      deps.view === "quality" && deps.trace
-        ? await readProvenance(deps.trace, abortController.signal)
-        : null,
-  }),
+  loader: async ({ abortController, deps }) => {
+    const signal = AbortSignal.any([abortController.signal, AbortSignal.timeout(20000)]);
+    const [
+      delivery,
+      pullRequestDelivery,
+      managedRun,
+      fleet,
+      sidecar,
+      proposals,
+      connection,
+      inbox,
+      quality,
+      observed,
+      provenance,
+    ] = await Promise.all([
+      !deps.run && !deps.pr && deps.ticket ? readDelivery(deps.ticket, signal) : null,
+      !deps.run && deps.pr ? readPullRequestDelivery(deps.pr, signal) : null,
+      deps.run ? readManagedRunResult(deps.run, signal) : null,
+      deps.view === "fleet" ? readFleetOverview(signal) : null,
+      deps.view === "sidecar" ? readSidecarStatus(signal) : null,
+      deps.view === "sidecar" ? readProposals(signal) : null,
+      readSidecarConnection(signal),
+      readInbox(signal),
+      deps.view === "quality" ? readQuality(signal) : null,
+      deps.view === "quality" ? readObserved(signal) : null,
+      deps.view === "quality" && deps.trace ? readProvenance(deps.trace, signal) : null,
+    ]);
+    return {
+      delivery,
+      pullRequestDelivery,
+      managedRun,
+      fleet,
+      sidecar,
+      proposals,
+      connection,
+      inbox,
+      quality,
+      observed,
+      provenance,
+    };
+  },
   component: DeliveryPage,
 });

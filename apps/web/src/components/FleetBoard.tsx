@@ -194,7 +194,8 @@ function matches(
   text: string,
   phase: string,
 ): boolean {
-  if (states.size > 0 && (task.track || !states.has(task.state))) return false;
+  if (states.size > 0 && ((task.track && !task.hasRepositoryTask) || !states.has(task.state)))
+    return false;
   if (flag === "any-stale" ? task.stale.length === 0 : flag !== "" && !task.stale.includes(flag))
     return false;
   if (
@@ -601,7 +602,7 @@ export function FleetBoard({
   const advancedCount = states.size + Number(Boolean(phase)) + Number(Boolean(flag));
   const alerts = new Map<string, InboxItem[]>();
   for (const item of inbox?.items ?? []) {
-    const target = inboxSearch(item.link)?.fleetTask ?? item.taskId;
+    const target = inboxSearch(item.link)?.fleetTask;
     if (
       target &&
       item.cardToken &&
@@ -725,7 +726,7 @@ export function FleetBoard({
               More filters{advancedCount > 0 && ` · ${advancedCount} applied`}
             </summary>
             <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
-              {overview.tasks.some((task) => !task.track) && (
+              {overview.tasks.some((task) => !task.track || task.hasRepositoryTask) && (
                 <>
                   <span className="font-medium">Repository tasks</span>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by state">
@@ -899,7 +900,7 @@ export function FleetBoard({
                       <CardAction item={item} onRefresh={onRefresh} />
                     </div>
                   ))}
-                  {!task.track && <RepositoryDetails task={task} />}
+                  {(!task.track || task.hasRepositoryTask) && <RepositoryDetails task={task} />}
                 </details>
               </li>
             );

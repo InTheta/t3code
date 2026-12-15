@@ -323,3 +323,11 @@ it("proposes a cleanup on request and reports a refusal", async () => {
     .toBeVisible();
   expect(proposeCleanup).toHaveBeenCalledTimes(1);
 });
+
+it("warns when an unavailable source leaves the loaded inbox empty", async () => {
+  await using screen = await render(
+    <InboxPanel inbox={{ ...inbox, items: [], partial: true }} onRefresh={vi.fn()} />,
+  );
+  await expect.element(screen.getByText(/Some inbox data could not be loaded/)).toBeVisible();
+  expect(screen.container.textContent).not.toContain("No active alerts in this inbox.");
+});

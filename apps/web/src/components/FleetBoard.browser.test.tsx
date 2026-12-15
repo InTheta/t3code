@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
-import { parseFleetOverview } from "~/lib/sidecarApi";
+import { decideRequest, manageInboxCard, parseFleetOverview } from "~/lib/sidecarApi";
 
 import { FleetBoard } from "./FleetBoard";
 import "~/index.css";
@@ -106,4 +106,101 @@ it("keeps narrow screens usable and highlights requests before completed work", 
   await screen.getByRole("searchbox").fill("Robin");
   await expect.element(screen.getByText("Urgent handoff")).toBeVisible();
   await expect.element(screen.getByText("Finished work")).not.toBeInTheDocument();
+});
+
+it("keeps repository evidence beside the exact request and excludes unrelated same-ID cards", async () => {
+  const merged = parseFleetOverview({
+    version: 1,
+    summary: { pipeline: {} },
+    tasks: [
+      {
+        task: "GH-7",
+        state: "running",
+        statuses: {
+          ci: { state: "passed", exactHead: true },
+          deployment: { state: "not-recorded" },
+        },
+        track: { id: "GH-7", state: "waiting-human", owner: "Alex", openRequests: requests },
+      },
+    ],
+  });
+  const inbox = {
+    generatedAt: "",
+    truncated: false,
+    configError: null,
+    channels: [],
+    items: [
+      {
+        id: "ledger:other",
+        taskId: "GH-7",
+        kind: "ledger",
+        severity: "info" as const,
+        title: "Other workspace",
+        detail: "",
+        link: "/delivery?run=other",
+        cardToken: "c".repeat(64),
+      },
+    ],
+  };
+  await using screen = await render(
+    <FleetBoard
+      overview={merged}
+      focusTask="GH-7"
+      focusRequest="bbbbbbbbbbbbbbbb"
+      inbox={inbox}
+      onRefresh={vi.fn()}
+    />,
+  );
+  expect(screen.container.textContent).toContain("Review the plan");
+  expect(screen.container.textContent).not.toContain("Check the deployment");
+  expect(screen.container.textContent).toContain("matches the PR head");
+  await screen.rerender(
+    <FleetBoard overview={merged} focusTask="GH-7" inbox={inbox} onRefresh={vi.fn()} />,
+  );
+  expect(screen.container.textContent).not.toContain("Other workspace");
+});
+
+it("rechecks a lost decision once, never retries the write or trusts another request", async () => {
+  const id = "a".repeat(16);
+  using send = vi.spyOn(globalThis, "fetch");
+  for (const observed of [id, "b".repeat(16)]) {
+    send
+      .mockReset()
+      .mockRejectedValueOnce(new Error("lost"))
+      .mockResolvedValueOnce(
+        Response.json({ version: 1, request: { id: observed, status: "resolved" } }),
+      );
+    expect((await decideRequest(id, "resolve", new AbortController().signal)).ok).toBe(
+      observed === id,
+    );
+    expect(send.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual(
+      ["PUT", "GET"].map((method) => ["/delivery-sidecar/v1/sidecar/needs-human/" + id, method]),
+    );
+  }
+  send.mockReset().mockResolvedValueOnce(new Response(null, { status: 403 }));
+  expect((await decideRequest(id, "resolve", new AbortController().signal)).ok).toBe(false);
+  expect(send).toHaveBeenCalledOnce();
+});
+it("requires explicit visibility for the same alert after a lost restore reply", async () => {
+  const item = {
+    id: "ledger:1",
+    severity: "info" as const,
+    kind: "ledger",
+    title: "Review",
+    detail: "",
+    link: null,
+    cardToken: "c".repeat(64),
+    dismissed: true,
+  };
+  using send = vi.spyOn(globalThis, "fetch");
+  for (const dismissed of [undefined, true, false]) {
+    send
+      .mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ version: 1, items: [{ ...item, dismissed }] }));
+    expect((await manageInboxCard(item, new AbortController().signal)).ok).toBe(
+      dismissed === false,
+    );
+    expect(send).toHaveBeenCalledTimes(2);
+  }
 });
