@@ -1105,7 +1105,8 @@ export function inboxRequestId(item: InboxItem): string | null {
 export function inboxSearch(link: string | null): {
   ticket?: string;
   run?: string;
-  view?: "fleet" | "sidecar" | "inbox" | "quality";
+  view?: "fleet" | "sidecar" | "inbox" | "quality" | "symphony";
+  repository?: string;
   fleetTask?: string;
   request?: string;
 } | null {
@@ -1116,6 +1117,16 @@ export function inboxSearch(link: string | null): {
   const view = params.get("view");
   if (run && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(run)) return { run };
   if (ticket && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(ticket)) return { ticket };
+  if (view === "symphony") {
+    const fleetTask = params.get("fleetTask");
+    const repository = params.get("repository");
+    return fleetTask &&
+      /^GH-[1-9][0-9]{0,8}$/.test(fleetTask) &&
+      repository &&
+      /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)
+      ? { view, fleetTask, repository }
+      : null;
+  }
   if (view === "fleet") {
     const fleetTask = params.get("fleetTask");
     const request = params.get("request");

@@ -602,7 +602,8 @@ export function FleetBoard({
   const advancedCount = states.size + Number(Boolean(phase)) + Number(Boolean(flag));
   const alerts = new Map<string, InboxItem[]>();
   for (const item of inbox?.items ?? []) {
-    const target = inboxSearch(item.link)?.fleetTask;
+    const link = inboxSearch(item.link);
+    const target = link?.view === "fleet" ? link.fleetTask : undefined;
     if (
       target &&
       item.cardToken &&

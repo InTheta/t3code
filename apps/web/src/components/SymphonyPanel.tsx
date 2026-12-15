@@ -1,12 +1,18 @@
 /* oxlint-disable t3code/no-untranslated-copy -- private operator controls */
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { SymphonyRules, type Rules, type Update } from "./SymphonyRules";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { fetchDeliverySidecar, sendDeliverySidecar } from "~/lib/deliverySidecarFetch";
 
 type Defaults = { route: "check" | "symphony"; slots: number };
 type Snapshot = {
+  policy?: Rules;
+  overrides?: Record<string, Partial<Rules>>;
+  policyLog?: Array<{ at: number; mode: string; project: string; task: string; reason: string }>;
+  warnings?: string[];
+  notifications?: string[];
   projects: string[];
   tracker: string;
   revision: string;
@@ -75,6 +81,7 @@ export function SymphonyPanel({
   const [prepare, setPrepare] = useState(route === "symphony");
   const [result, setResult] = useState<Snapshot | null>(null);
   const [pending, setPending] = useState("");
+  const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
   if (!data)
     return (
@@ -107,13 +114,14 @@ export function SymphonyPanel({
     setSlots(String(d.slots));
     setPrepare(d.route === "symphony");
   }
-  function act(action: "check" | "run" | "save") {
-    return submit(action).finally(() => setPending(""));
+  function act(action: "check" | "run" | "save", update?: Update) {
+    return submit(action, update).finally(() => setPending(""));
   }
-  async function submit(action: "check" | "run" | "save") {
+  async function submit(action: "check" | "run" | "save", update?: Update) {
     if (!data || pending || (action === "run" && (!prepare || !result?.ticket))) return;
-    const body =
-      action === "save"
+    const body = update
+      ? { action, project, revision: data.revision, ...update }
+      : action === "save"
         ? {
             action,
             project,
@@ -143,14 +151,21 @@ export function SymphonyPanel({
       }
       if (action === "save") {
         setData(next);
+        setEditing(false);
         setPrepare(route === "symphony");
-        setMessage("Saved for the team. Existing runs keep their slots.");
+        setMessage(
+          update
+            ? update.scope === "team"
+              ? "Team policy saved."
+              : "Project policy saved."
+            : "Saved for the team. Existing runs keep their slots.",
+        );
       } else if (next.task === task && next.project === project) {
         if (next.revision !== data.revision) {
           setMessage("Settings changed. Refresh before continuing.");
           return;
         }
-        if (next.recent) setData({ ...data, recent: next.recent });
+        if (next.recent) setData({ ...data, recent: next.recent, policyLog: next.policyLog ?? [] });
         setResult(next);
       } else setMessage("The response was for another task. Refresh before continuing.");
     } catch {
@@ -181,167 +196,198 @@ export function SymphonyPanel({
         ))}
       </div>
       <fieldset disabled={!!pending} className="grid min-w-0 gap-4">
-        {data.recent && data.recent.length > 0 && (
-          <details className="rounded-lg border p-3 text-sm">
-            <summary className="cursor-pointer font-medium">
-              Recent Symphony requests · {data.recent.length}
-            </summary>
-            <p className="mt-2 text-muted-foreground">
-              Select a request and check its current status. This never starts a second worker.
-            </p>
-            <div className="mt-2 divide-y">
-              {data.recent.map((row) => (
-                <button
-                  key={row.task}
-                  type="button"
-                  disabled={dirty}
-                  className="flex w-full flex-wrap items-center justify-between gap-2 py-2 text-left hover:underline"
-                  onClick={() => {
-                    choose(row.project);
-                    setTask(row.task);
-                  }}
-                >
-                  <span>
-                    {row.task} · {row.project}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {new Date(row.requestedAt).toLocaleString()}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </details>
-        )}
-        <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-          <label className={label}>
-            Coding project
-            <select
-              className={field}
-              value={project}
-              onChange={(e) => {
-                choose(e.target.value);
-              }}
-            >
-              <option value="">Select a repository</option>
-              {!valid && project && <option value={project}>{project}</option>}
-              {data.projects.map((p) => (
-                <option value={p} key={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={label}>
-            Symphony tracker task
-            <Input
-              value={task}
-              placeholder="GH-123"
-              onChange={(e) => {
-                setTask(e.target.value.trim().toUpperCase());
-                reset();
-              }}
-            />
-          </label>
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={prepare}
-            onChange={(e) => {
-              setPrepare(e.target.checked);
-              reset();
-            }}
-          />
-          Prepare a Symphony launch after checking this task
-        </label>
-        {project && !valid && (
-          <p role="alert">
-            This repository is outside the current profile. Ask the operator to review source
-            admission.
-          </p>
-        )}
-        <details className="rounded-lg border p-3 text-sm">
-          <summary className="cursor-pointer font-medium">
-            Project defaults &amp; team capacity · {data.team} team slots
-          </summary>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <fieldset disabled={editing} className="grid min-w-0 gap-4">
+          {data.recent && data.recent.length > 0 && (
+            <details className="rounded-lg border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">
+                Recent Symphony requests · {data.recent.length}
+              </summary>
+              <p className="mt-2 text-muted-foreground">
+                Select a request and check its current status. This never starts a second worker.
+              </p>
+              <div className="mt-2 divide-y">
+                {data.recent.map((row) => (
+                  <button
+                    key={row.task}
+                    type="button"
+                    disabled={dirty}
+                    className="flex w-full flex-wrap items-center justify-between gap-2 py-2 text-left hover:underline"
+                    onClick={() => {
+                      choose(row.project);
+                      setTask(row.task);
+                    }}
+                  >
+                    <span>
+                      {row.task} · {row.project}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {new Date(row.requestedAt).toLocaleString()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
             <label className={label}>
-              Project launch default
+              Coding project
               <select
                 className={field}
-                value={route}
+                value={project}
                 onChange={(e) => {
-                  setRoute(e.target.value === "check" ? "check" : "symphony");
-                  reset();
+                  choose(e.target.value);
                 }}
               >
-                <option value="check">Check only</option>
-                <option value="symphony">Symphony after review</option>
+                <option value="">Select a repository</option>
+                {!valid && project && <option value={project}>{project}</option>}
+                {data.projects.map((p) => (
+                  <option value={p} key={p}>
+                    {p}
+                  </option>
+                ))}
               </select>
             </label>
             <label className={label}>
-              Project slots
+              Symphony tracker task
               <Input
-                type="number"
-                min={1}
-                max={32}
-                value={slots}
+                value={task}
+                placeholder="GH-123"
                 onChange={(e) => {
-                  setSlots(e.target.value);
-                  reset();
-                }}
-              />
-            </label>
-            <label className={label}>
-              Team slots across projects
-              <Input
-                type="number"
-                min={1}
-                max={32}
-                value={team}
-                onChange={(e) => {
-                  setTeam(e.target.value);
+                  setTask(e.target.value.trim().toUpperCase());
                   reset();
                 }}
               />
             </label>
           </div>
-          <p className="my-3 text-muted-foreground">
-            These limits apply to new T3 admissions. Project defaults apply here and when opening a
-            Fleet task. The lowest limit wins.{" "}
-            {validLimits
-              ? "After saving, this project can use up to " +
-                Math.min(Number(team), Number(slots), data.native) +
-                " concurrent workers."
-              : "Use whole numbers from 1 to 32."}{" "}
-            Raising the native limit requires a reviewed host profile.
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={prepare}
+              onChange={(e) => {
+                setPrepare(e.target.checked);
+                reset();
+              }}
+            />
+            Prepare a Symphony launch after checking this task
+          </label>
+          {project && !valid && (
+            <p role="alert">
+              This repository is outside the current profile. Ask the operator to review source
+              admission.
+            </p>
+          )}
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+              Project defaults &amp; team capacity · {data.team} team slots
+            </summary>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className={label}>
+                Project launch default
+                <select
+                  className={field}
+                  value={route}
+                  onChange={(e) => {
+                    setRoute(e.target.value === "check" ? "check" : "symphony");
+                    reset();
+                  }}
+                >
+                  <option value="check">Check only</option>
+                  <option value="symphony">Symphony after review</option>
+                </select>
+              </label>
+              <label className={label}>
+                Project slots
+                <Input
+                  type="number"
+                  min={1}
+                  max={32}
+                  value={slots}
+                  onChange={(e) => {
+                    setSlots(e.target.value);
+                    reset();
+                  }}
+                />
+              </label>
+              <label className={label}>
+                Team slots across projects
+                <Input
+                  type="number"
+                  min={1}
+                  max={32}
+                  value={team}
+                  onChange={(e) => {
+                    setTeam(e.target.value);
+                    reset();
+                  }}
+                />
+              </label>
+            </div>
+            <p className="my-3 text-muted-foreground">
+              These limits apply to new T3 admissions. Project defaults apply here and when opening
+              a Fleet task. The lowest limit wins.{" "}
+              {validLimits
+                ? "After saving, this project can use up to " +
+                  Math.min(Number(team), Number(slots), data.native) +
+                  " concurrent workers."
+                : "Use whole numbers from 1 to 32."}{" "}
+              Raising the native limit requires a reviewed host profile.
+            </p>
+            <Button
+              size="sm"
+              disabled={!valid || !dirty || !validLimits}
+              onClick={() => void act("save")}
+            >
+              Save defaults
+            </Button>
+          </details>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={dirty || !valid || !taskOk} onClick={() => void act("check")}>
+              {pending === "check"
+                ? "Checking…"
+                : result?.pickup ||
+                    data.recent?.some((row) => row.task === task && row.project === project)
+                  ? "Check pickup"
+                  : "Check admission"}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              {dirty ? "Save your changes first." : data.tracker}
+            </span>
+          </div>
+        </fieldset>
+        {editing && (
+          <p role="status" className="text-sm">
+            Save or discard your policy edits to continue.
           </p>
-          <Button
-            size="sm"
-            disabled={!valid || !dirty || !validLimits}
-            onClick={() => void act("save")}
-          >
-            Save defaults
-          </Button>
-        </details>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={dirty || !valid || !taskOk} onClick={() => void act("check")}>
-            {pending === "check"
-              ? "Checking…"
-              : result?.pickup ||
-                  data.recent?.some((row) => row.task === task && row.project === project)
-                ? "Check pickup"
-                : "Check admission"}
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            {dirty ? "Save your changes first." : data.tracker}
-          </span>
-        </div>
+        )}
+        {data.policy && (
+          <SymphonyRules
+            onDraft={(value) => {
+              setEditing(value);
+              reset();
+            }}
+            key={data.revision + project}
+            policy={data.policy}
+            project={valid ? project : ""}
+            overrides={data.overrides?.[project] ?? {}}
+            locked={dirty}
+            save={(update) => void act("save", update)}
+          />
+        )}
         {message && (
           <p role="status" className="text-sm">
             {message}
           </p>
         )}
+        {result?.warnings?.map((reason) => (
+          <p key={reason} role="status" className="border-l-2 border-warning px-3 text-sm">
+            Warning · {reason}
+          </p>
+        ))}
+        {result?.notifications?.map((reason) => (
+          <p key={reason} role="status" className="border-l-2 border-primary px-3 text-sm">
+            Team inbox · {reason}
+          </p>
+        ))}
         {(result ?? data).blockers.length > 0 && (
           <div
             role="alert"
@@ -415,6 +461,22 @@ export function SymphonyPanel({
         )}
         {pending === "run" && <p role="status">Requesting readiness…</p>}
       </fieldset>
+      {!!data.policyLog?.length && (
+        <details className="rounded-lg border px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-medium">Recent policy matches</summary>
+          <ul className="divide-y">
+            {data.policyLog.map((row) => (
+              <li key={[row.at, row.project, row.task, row.reason].join("/")} className="py-2">
+                <div className="text-xs text-muted-foreground">
+                  {new Date(row.at * 1000).toLocaleString()} · {row.project} · {row.task} ·{" "}
+                  {row.mode}
+                </div>
+                {row.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

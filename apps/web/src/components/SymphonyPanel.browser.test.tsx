@@ -102,3 +102,45 @@ it("recovers a saved request without a second launch after reopening Delivery", 
   });
   expect(screen.container.querySelector("article button")).toBeNull();
 });
+
+const policy = {
+  attempts: { threshold: 2, mode: "warn" },
+  labels: { threshold: 1, mode: "block" },
+  load: { threshold: 80, mode: "log" },
+  pickup: { threshold: 2, mode: "warn" },
+} as const;
+it("saves a project exception without replacing inherited team rules", async () => {
+  using send = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json({ ...snapshot, policy, revision: "next" }));
+  await using screen = await render(
+    <SymphonyPanel snapshot={{ ...snapshot, policy }} repository="Org/Test" />,
+  );
+  await screen.getByText("When to block or notify").click();
+  await screen
+    .getByRole("combobox", { name: "Previous attempts response" })
+    .selectOptions("notify");
+  await screen.getByRole("spinbutton", { name: "Previous attempts threshold" }).fill("1");
+  await screen.getByRole("button", { name: "Save project policy" }).click();
+  await expect.element(screen.getByText("Project policy saved.")).toBeVisible();
+  expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toEqual({
+    action: "save",
+    revision: "rev",
+    project: "Org/Test",
+    scope: "project",
+    rules: { attempts: { mode: "notify", threshold: 1 } },
+  });
+});
+it("configures team rules without a project and does not offer a post-launch block", async () => {
+  using send = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json({ ...snapshot, policy, revision: "next" }));
+  await using screen = await render(<SymphonyPanel snapshot={{ ...snapshot, policy }} />);
+  await screen.getByText("When to block or notify").click();
+  const pickup = screen.getByRole("combobox", { name: "No worker yet response" });
+  expect(pickup.element().textContent).not.toContain("Block launch");
+  await pickup.selectOptions("notify");
+  await screen.getByRole("button", { name: "Save team policy" }).click();
+  await expect.element(screen.getByText("Team policy saved.")).toBeVisible();
+  expect(send).toHaveBeenCalledOnce();
+});
