@@ -22,6 +22,8 @@ type Snapshot = {
   phase?: string;
   ticket?: string;
   queued?: boolean;
+  pickup?: string;
+  recent?: Array<{ task: string; project: string; requestedAt: number }>;
   ready?: number;
   projectReady?: number;
 };
@@ -95,6 +97,16 @@ export function SymphonyPanel({
     setResult(null);
     setMessage("");
   }
+  function choose(selected: string) {
+    if (!data) return;
+    setProject(selected);
+    reset();
+    setTeam(String(data.team));
+    const d = data.defaults[selected] ?? initial;
+    setRoute(d.route);
+    setSlots(String(d.slots));
+    setPrepare(d.route === "symphony");
+  }
   function act(action: "check" | "run" | "save") {
     return submit(action).finally(() => setPending(""));
   }
@@ -138,10 +150,13 @@ export function SymphonyPanel({
           setMessage("Settings changed. Refresh before continuing.");
           return;
         }
+        if (next.recent) setData({ ...data, recent: next.recent });
         setResult(next);
       } else setMessage("The response was for another task. Refresh before continuing.");
     } catch {
-      setMessage("No confirmed result. Check the original tracker issue before retrying.");
+      setMessage(
+        "No confirmed result. Check admission again to recover the original request before retrying.",
+      );
     }
   }
   return (
@@ -166,6 +181,37 @@ export function SymphonyPanel({
         ))}
       </div>
       <fieldset disabled={!!pending} className="grid min-w-0 gap-4">
+        {data.recent && data.recent.length > 0 && (
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+              Recent Symphony requests · {data.recent.length}
+            </summary>
+            <p className="mt-2 text-muted-foreground">
+              Select a request and check its current status. This never starts a second worker.
+            </p>
+            <div className="mt-2 divide-y">
+              {data.recent.map((row) => (
+                <button
+                  key={row.task}
+                  type="button"
+                  disabled={dirty}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 py-2 text-left hover:underline"
+                  onClick={() => {
+                    choose(row.project);
+                    setTask(row.task);
+                  }}
+                >
+                  <span>
+                    {row.task} · {row.project}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {new Date(row.requestedAt).toLocaleString()}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
         <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
           <label className={label}>
             Coding project
@@ -173,14 +219,7 @@ export function SymphonyPanel({
               className={field}
               value={project}
               onChange={(e) => {
-                const selected = e.target.value;
-                setProject(selected);
-                reset();
-                setTeam(String(data.team));
-                const d = data.defaults[selected] ?? initial;
-                setRoute(d.route);
-                setSlots(String(d.slots));
-                setPrepare(d.route === "symphony");
+                choose(e.target.value);
               }}
             >
               <option value="">Select a repository</option>
@@ -287,7 +326,12 @@ export function SymphonyPanel({
         </details>
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={dirty || !valid || !taskOk} onClick={() => void act("check")}>
-            {pending === "check" ? "Checking…" : "Check admission"}
+            {pending === "check"
+              ? "Checking…"
+              : result?.pickup ||
+                  data.recent?.some((row) => row.task === task && row.project === project)
+                ? "Check pickup"
+                : "Check admission"}
           </Button>
           <span className="text-sm text-muted-foreground">
             {dirty ? "Save your changes first." : data.tracker}
@@ -337,13 +381,13 @@ export function SymphonyPanel({
             )}
             {result.ready !== undefined && (
               <span>
-                Ready on tracker · {result.ready} across the team, {result.projectReady} for this
-                project
+                Slots in use or reserved · {result.ready} across the team, {result.projectReady} for
+                this project
               </span>
             )}
-            {result.queued ? (
+            {result.queued || result.pickup ? (
               <p role="status">
-                Marked ready. Symphony will pick up the task when capacity allows.{" "}
+                {result.pickup ?? "Marked ready. Worker pickup is unconfirmed."}{" "}
                 <Link
                   className="underline"
                   to="/delivery"

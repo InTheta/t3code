@@ -80,3 +80,25 @@ it("check-only projects cannot launch until the user opts in and checks again", 
   await expect.element(screen.getByRole("button", { name: "Run with Symphony" })).toBeVisible();
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+it("recovers a saved request without a second launch after reopening Delivery", async () => {
+  const restored = {
+    ...snapshot,
+    recent: [{ project: "Org/Test", task: "GH-22", requestedAt: 1700000000000 }],
+  };
+  using send = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json({ ...restored, ...task, pickup: "Worker running." }));
+  await using screen = await render(<SymphonyPanel snapshot={restored} />);
+  await screen.getByText(/Recent Symphony requests/).click();
+  await screen.getByRole("button", { name: /GH-22/ }).click();
+  await screen.getByRole("button", { name: "Check pickup" }).click();
+  await expect.element(screen.getByText(/Worker running/)).toBeVisible();
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toEqual({
+    action: "check",
+    project: "Org/Test",
+    task: "GH-22",
+  });
+  expect(screen.container.querySelector("article button")).toBeNull();
+});
