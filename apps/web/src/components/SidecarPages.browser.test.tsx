@@ -158,34 +158,39 @@ const overview: FleetOverview = {
 it("shows the fleet as a pipeline and filters the tasks by state, attention and search", async () => {
   const refresh = vi.fn();
   await using screen = await render(<FleetBoard overview={overview} onRefresh={refresh} />);
+  await screen.getByText("Repository coverage and progress").click();
+  await screen.getByText("More filters").click();
   await expect
     .element(screen.getByRole("group", { name: "Where tasks are in the pipeline" }))
     .toBeVisible();
-  await expect.element(screen.getByText("Showing 3 of 3")).toBeVisible();
+  await expect.element(screen.getByText("3 of 3 shown")).toBeVisible();
 
   await screen.getByRole("button", { name: "Merged · 1" }).click();
-  await expect.element(screen.getByText("Showing 1 of 1")).toBeVisible();
+  await expect.element(screen.getByText("1 of 1 shown")).toBeVisible();
   await expect.element(screen.getByText("GH-1")).toBeVisible();
   await screen.getByRole("button", { name: "Merged · 1" }).click();
 
-  await screen.getByLabelText("Needs attention").selectOptions("leftovers");
-  await expect.element(screen.getByText("Showing 1 of 1")).toBeVisible();
-  await screen.getByLabelText("Needs attention").selectOptions("");
+  await screen.getByRole("button", { name: /Finished, workspace or snapshots remain/ }).click();
+  await expect.element(screen.getByText("1 of 1 shown")).toBeVisible();
+  await screen.getByRole("button", { name: /Finished, workspace or snapshots remain/ }).click();
 
-  await screen.getByLabelText("Search").fill("GH-2");
-  await expect.element(screen.getByText("Showing 1 of 1")).toBeVisible();
-  await screen.getByLabelText("Search").fill("nothing like it");
-  await expect.element(screen.getByText("No tasks match.")).toBeVisible();
+  await screen.getByLabelText("Search tasks").fill("GH-2");
+  await expect.element(screen.getByText("1 of 1 shown")).toBeVisible();
+  await screen.getByLabelText("Search tasks").fill("nothing like it");
+  await expect
+    .element(screen.getByText("No tasks match. Try clearing your filters."))
+    .toBeVisible();
 
   await screen.getByRole("button", { name: "Clear filters" }).click();
-  await expect.element(screen.getByText("Showing 3 of 3")).toBeVisible();
-  await screen.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(screen.getByText("3 of 3 shown")).toBeVisible();
+  await screen.getByRole("button", { name: "Refresh tasks" }).click();
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 it("opens a task to show its journey, pull request and leftovers", async () => {
   await using screen = await render(<FleetBoard overview={overview} onRefresh={() => {}} />);
   await screen.getByText("GH-1").click();
+  await screen.getByText("Progress diagram").last().click();
   await expect.element(screen.getByRole("group", { name: "GH-1 journey" })).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "#11 merged" }))
@@ -231,15 +236,17 @@ it("shows a track's status line and, when opened, why it is stopped and how to u
   await using screen = await render(
     <FleetBoard overview={{ ...overview, tasks: [trackTask] }} onRefresh={refresh} />,
   );
-  await expect.element(screen.getByText("Waiting on a person")).toBeVisible();
-  await expect.element(screen.getByText(/Waiting on human Will: Approve activation/)).toBeVisible();
+  await expect.element(screen.getByText("Waiting on a person").last()).toBeVisible();
+  await expect.element(screen.getByText(/Will · Approve activation/).first()).toBeVisible();
   await screen.getByText("GH-327").click();
+  await screen.getByText("Progress and references").click();
   await expect.element(screen.getByRole("group", { name: "GH-327 status" })).toBeVisible();
-  await expect.element(screen.getByText("What it is doing")).toBeVisible();
-  await expect.element(screen.getByText("Why it is stopped")).toBeVisible();
-  await expect.element(screen.getByText("How to unblock")).toBeVisible();
+  await expect.element(screen.getByText("Current work")).toBeVisible();
+  await expect.element(screen.getByText("Deadline passed")).toBeVisible();
+  await expect.element(screen.getByText("Will", { exact: true }).first()).toBeVisible();
   await expect.element(screen.getByText("Deadline 2020-11-22T18:20:00+00:00")).toBeVisible();
-  await screen.getByRole("button", { name: "I did this or granted it" }).click();
+  await screen.getByRole("button", { name: "Mark done" }).click();
+  await screen.getByRole("button", { name: "Confirm done" }).click();
   expect(decideRequest).toHaveBeenCalledWith(requestId, "resolve", expect.anything());
   expect(refresh).toHaveBeenCalledTimes(1);
 });
@@ -255,8 +262,9 @@ it("opens an expired request directly and lets the operator dismiss it", async (
     />,
   );
   await expect.element(screen.getByText("Deadline passed")).toBeVisible();
-  await expect.element(screen.getByLabelText("Search")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Not needed" }).click();
+  await expect.element(screen.getByLabelText("Search tasks")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Close as unnecessary" }).click();
+  await screen.getByRole("button", { name: "Confirm closure" }).click();
   expect(decideRequest).toHaveBeenLastCalledWith(requestId, "dismiss", expect.anything());
   expect(refresh).toHaveBeenCalledTimes(1);
 });
@@ -271,7 +279,9 @@ it("keeps a stale request link from showing decisions for a different request", 
     />,
   );
   await expect.element(screen.getByText("This request is no longer open on GH-327.")).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Not needed" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Close as unnecessary" }))
+    .not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("link", { name: "Show all requests for GH-327" }))
     .toBeVisible();
@@ -286,11 +296,12 @@ it("discards a draft and saves only the changed track fields", async () => {
       onRefresh={refresh}
     />,
   );
-  await screen.getByLabelText("Track owner").fill("Initial draft");
+  await screen.getByText("Edit owner or next action").click();
+  await screen.getByLabelText("Owner").fill("Initial draft");
   await screen.getByRole("button", { name: "Discard changes" }).click();
-  await expect.element(screen.getByLabelText("Track owner")).toHaveValue("");
+  await expect.element(screen.getByLabelText("Owner")).toHaveValue("");
   await screen.getByLabelText("Current or next action").fill("Check the sealed manifest");
-  await screen.getByRole("button", { name: "Save track" }).click();
+  await screen.getByRole("button", { name: "Save changes" }).click();
   expect(updateFleetTrack).toHaveBeenCalledWith(
     "GH-327",
     { doing: "Check the sealed manifest" },
@@ -347,10 +358,11 @@ const scopedOverview: FleetOverview = {
 
 it("shows which repositories the snapshot covers and when GitHub was last checked", async () => {
   await using screen = await render(<FleetBoard overview={scopedOverview} onRefresh={() => {}} />);
-  await expect.element(screen.getByText(/Scope and freshness · 2 repositories/)).toBeVisible();
+  await screen.getByText("Repository coverage and progress").click();
+  await screen.getByText(/Data sources · 2 repositories/).click();
   await expect.element(screen.getByText("InTheta/other")).toBeVisible();
   await expect
-    .element(screen.getByText("Never; pull request states are unknown"))
+    .element(screen.getByText("Never. Pull request states are unknown."))
     .not.toBeInTheDocument();
 });
 
@@ -358,7 +370,7 @@ it("keeps task, pull request, exact-head CI and deployment status separate", asy
   await using screen = await render(<FleetBoard overview={scopedOverview} onRefresh={() => {}} />);
   await screen.getByText("GH-2").click();
   await expect.element(screen.getByText("Task status")).toBeVisible();
-  await expect.element(screen.getByText("PR status")).toBeVisible();
+  await expect.element(screen.getByText("Pull request status")).toBeVisible();
   await expect.element(screen.getByText(/NOT the PR head, so it does not count/)).toBeVisible();
   await expect.element(screen.getByText("Not recorded for this task")).toBeVisible();
 });
@@ -392,12 +404,13 @@ it("shows a failed sidecar check on the current head with the failed steps", asy
 
 it("says plainly when the snapshot has no scope information", async () => {
   await using screen = await render(<FleetBoard overview={overview} onRefresh={() => {}} />);
-  await expect.element(screen.getByText(/does not say which repositories it covers/)).toBeVisible();
+  await screen.getByText("Repository coverage and progress").click();
+  await expect.element(screen.getByText(/no information about repository coverage/)).toBeVisible();
 });
 
 it("explains when there is no overview yet", async () => {
   await using screen = await render(<FleetBoard overview={null} onRefresh={() => {}} />);
-  await expect.element(screen.getByText(/No fleet overview yet/)).toBeVisible();
+  await expect.element(screen.getByText(/task list is unavailable/)).toBeVisible();
 });
 
 const field = (
@@ -465,6 +478,7 @@ it("saves only what changed, rejects out-of-range values and clears a cap", asyn
   saved.mockClear();
   const changed = vi.fn();
   await using screen = await render(<SidecarSettings status={status} onChanged={changed} />);
+  await screen.getByText("Retention policy").click();
   const save = screen.getByRole("button", { name: "Save policy" });
   await expect.element(save).toBeDisabled();
 
@@ -491,6 +505,7 @@ it("shows a refusal from the sidecar without losing the edit", async () => {
     message: "Changing the sidecar needs operator access.",
   });
   await using screen = await render(<SidecarSettings status={status} onChanged={() => {}} />);
+  await screen.getByText("Retention policy").click();
   await screen.getByLabelText("Keep snapshots for").fill("2");
   await screen.getByRole("button", { name: "Save policy" }).click();
   await expect

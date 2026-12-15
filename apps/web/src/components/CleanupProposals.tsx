@@ -26,6 +26,9 @@ export function CleanupProposals({
   proposals: readonly Proposal[] | null;
   onChanged: () => void;
 }) {
+  const [showHistory, setShowHistory] = useState(false);
+  const active = proposals?.filter((p) => p.status === "pending" || p.status === "approved") ?? [];
+  const history = proposals?.filter((p) => p.status !== "pending" && p.status !== "approved") ?? [];
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; message: string } | null>(null);
   const start = (action: () => Promise<{ ok: boolean; message?: string }>) => {
@@ -52,24 +55,46 @@ export function CleanupProposals({
         </button>
       </div>
       <p className="mt-2 text-muted-foreground">
-        A proposal lists exactly what would be removed under your policy. Approving it records who
-        agreed; it does not delete anything. The server operator then runs
-        <code className="mx-1">scripts/retention_proposals.py apply &lt;id&gt;</code>, which removes
-        only approved items that are still safe to remove.
+        Preview the files first. Approval records your decision and does not delete anything. Only a
+        server operator can apply an approved cleanup.
       </p>
       {message && (
         <p className={`mt-2 ${message.ok ? "text-success" : "text-destructive"}`} role="status">
           {message.message}
         </p>
       )}
-      {proposals === null || proposals.length === 0 ? (
+      {(history.length > 0 || showHistory) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="rounded-md border px-3 py-1 aria-pressed:bg-muted"
+            aria-pressed={!showHistory}
+            onClick={() => setShowHistory(false)}
+          >
+            Open ({active.length})
+          </button>
+          <button
+            type="button"
+            className="rounded-md border px-3 py-1 aria-pressed:bg-muted"
+            aria-pressed={showHistory}
+            onClick={() => setShowHistory(true)}
+          >
+            History ({history.length})
+          </button>
+        </div>
+      )}
+      {proposals === null ? (
+        <p role="status" className="mt-3 text-muted-foreground">
+          Cleanup history unavailable. Refresh to try again.
+        </p>
+      ) : proposals.length === 0 ? (
         <p className="mt-3 text-muted-foreground">No proposals yet.</p>
       ) : (
         <ul className="mt-3 grid gap-3">
-          {proposals.map((proposal) => (
+          {!showHistory && !active.length && <li>No cleanup needs a decision.</li>}
+          {(showHistory ? history : active).map((proposal) => (
             <li className="rounded-md border p-3" key={proposal.id}>
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-mono">{proposal.id}</span>
                 <span className="font-medium">{stateWord[proposal.status]}</span>
                 <span>
                   {formatBytes(proposal.totalBytes)} · {proposal.itemCount.toLocaleString()} items
@@ -85,8 +110,12 @@ export function CleanupProposals({
                       `${entry.count.toLocaleString()} ${kind.replaceAll("-", " ")} (${formatBytes(entry.bytes)})`,
                   )
                   .join(" · ")}
-                {" · expires "}
-                {proposal.expiresAt}
+                {" · "}
+                {proposal.status === "expired" ? "Expired " : showHistory ? "Created " : "Expires "}
+                {showHistory && proposal.status !== "expired"
+                  ? proposal.createdAt
+                  : proposal.expiresAt}
+                <span className="block break-all font-mono text-xs">ID {proposal.id}</span>
               </p>
               {proposal.applied && (
                 <p className="mt-1">

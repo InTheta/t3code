@@ -3,13 +3,14 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 import type { Inbox, Proposal } from "~/lib/sidecarApi";
-import { decideProposal, manageInboxCard, proposeCleanup } from "~/lib/sidecarApi";
+import { decideRequest, decideProposal, manageInboxCard, proposeCleanup } from "~/lib/sidecarApi";
 import { CleanupProposals } from "./CleanupProposals";
 import { InboxPanel } from "./InboxPanel";
 
 vi.mock(import("~/lib/sidecarApi"), async (original) => ({
   ...(await original()),
   proposeCleanup: vi.fn(async () => ({ ok: true as const })),
+  decideRequest: vi.fn(async () => ({ ok: true as const })),
   decideProposal: vi.fn(async () => ({ ok: true as const })),
   manageInboxCard: vi.fn(async () => ({ ok: true as const })),
 }));
@@ -50,14 +51,12 @@ const inbox: Inbox = {
 
 it("lists what needs a person first and says where new items are also sent", async () => {
   await using screen = await render(<InboxPanel inbox={inbox} onRefresh={() => {}} />);
-  await expect.element(screen.getByText("Needs you · 1")).toBeVisible();
-  await expect.element(screen.getByText("Worth a look · 1")).toBeVisible();
-  await expect.element(screen.getByText("For your information · 1")).toBeVisible();
+  await expect.element(screen.getByText("Needs a decision · 1")).toBeVisible();
+  await expect.element(screen.getByText("Review · 1")).toBeVisible();
+  await expect.element(screen.getByText("Updates · 1")).toBeVisible();
   await expect.element(screen.getByText("New items are also sent to slack.")).toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Open" }).first()).toBeVisible();
-  await expect
-    .element(screen.getByText(/leaves its task and publication state intact/))
-    .toBeVisible();
+  await expect.element(screen.getByRole("link", { name: /View run/ }).first()).toBeVisible();
+  await expect.element(screen.getByText(/The task stays open/)).toBeVisible();
 });
 
 it("links to the exact task and can restore a dismissed alert", async () => {
@@ -69,13 +68,64 @@ it("links to the exact task and can restore a dismissed alert", async () => {
     <InboxPanel inbox={{ ...inbox, items: [item] }} onRefresh={refreshed} />,
   );
   await expect.element(screen.getByText("Nothing is waiting on you.")).toBeVisible();
-  await screen.getByRole("button", { name: "Show dismissed (1)" }).click();
+  await screen.getByRole("button", { name: "Ignored (1)" }).click();
   await expect
-    .element(screen.getByRole("link", { name: "Open" }))
+    .element(screen.getByRole("link", { name: "Open task" }))
     .toHaveAttribute("href", "/delivery?view=fleet&fleetTask=GH-2");
-  await screen.getByRole("button", { name: /Restore alert/ }).click();
+  await screen.getByRole("button", { name: /Restore/ }).click();
   await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(item, expect.anything()));
   await vi.waitFor(() => expect(refreshed).toHaveBeenCalled());
+});
+
+it("ignores a human alert without deciding the request", async () => {
+  const request = {
+    id: "needs-human:1234567890abcdef",
+    kind: "needs-human",
+    title: "Confirm handoff",
+    severity: "action" as const,
+    owner: "Ada",
+    detail: "Review",
+    nextAction: "Open the request",
+    expired: true,
+    link: null,
+    cardToken: "b".repeat(64),
+  };
+  vi.mocked(decideRequest).mockClear();
+  await using screen = await render(
+    <InboxPanel inbox={{ ...inbox, items: [request] }} onRefresh={() => {}} />,
+  );
+  await screen.getByRole("combobox", { name: "Group by" }).selectOptions("owner");
+  await expect.element(screen.getByText("Ada · 1")).toBeVisible();
+  await expect.element(screen.getByText("Expired")).toBeVisible();
+  await screen.getByRole("button", { name: /Ignore · Confirm handoff/ }).click();
+  await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(request, expect.anything()));
+  expect(decideRequest).not.toHaveBeenCalled();
+});
+
+it("clears only matching outdated notices and excludes decisions", async () => {
+  const notice = inbox.items[1];
+  if (!notice) throw new Error("Missing notice");
+  const item = { ...notice, stale: true };
+  const other = { ...item, title: "Other", id: "other", cardToken: "b".repeat(64) };
+  const decision = {
+    ...item,
+    id: "decision",
+    severity: "action" as const,
+    cardToken: "c".repeat(64),
+  };
+  vi.mocked(manageInboxCard).mockClear();
+  vi.mocked(decideRequest).mockClear();
+  await using screen = await render(
+    <InboxPanel inbox={{ ...inbox, items: [item, other, decision] }} onRefresh={() => {}} />,
+  );
+  await screen.getByRole("searchbox").fill("PR #4");
+  await screen.getByRole("button", { name: "Clear outdated (1)" }).click();
+  expect(manageInboxCard).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Move to Ignored" }).click();
+  await vi.waitFor(() =>
+    expect(manageInboxCard).toHaveBeenCalledExactlyOnceWith(item, expect.anything()),
+  );
+  expect(decideRequest).not.toHaveBeenCalled();
 });
 
 it("lets the operator find, review and cancel an obsolete request before closing it", async () => {
@@ -93,18 +143,20 @@ it("lets the operator find, review and cancel an obsolete request before closing
     <InboxPanel inbox={{ ...inbox, items: [...inbox.items, request] }} onRefresh={refreshed} />,
   );
   await screen.getByRole("searchbox", { name: "Search inbox" }).fill("gh-327");
-  await expect.element(screen.getByText("Needs you · 1")).toBeVisible();
+  await expect.element(screen.getByText("Needs a decision · 1")).toBeVisible();
   await expect
-    .element(screen.getByRole("link", { name: "Open" }))
+    .element(screen.getByRole("link", { name: "Review request" }))
     .toHaveAttribute("href", request.link);
-  const dismiss = screen.getByRole("button", { name: /Dismiss request/ });
+  const dismiss = screen.getByRole("button", { name: /Close request/ });
   await dismiss.click();
   await expect.element(screen.getByText(/without granting approval/)).toBeVisible();
   await screen.getByRole("button", { name: "Cancel" }).click();
   expect(manageInboxCard).not.toHaveBeenCalled();
   await dismiss.click();
   await screen.getByRole("button", { name: "Close as unnecessary" }).click();
-  await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(request, expect.anything()));
+  await vi.waitFor(() =>
+    expect(decideRequest).toHaveBeenCalledWith("1234567890abcdef", "dismiss", expect.anything()),
+  );
   await vi.waitFor(() => expect(refreshed).toHaveBeenCalledTimes(1));
 });
 
@@ -113,9 +165,9 @@ it("keeps a failed dismissal actionable and lets the operator retry the connecti
   vi.mocked(manageInboxCard).mockResolvedValueOnce({ ok: false, message: "Alert changed." });
   {
     await using screen = await render(<InboxPanel inbox={inbox} onRefresh={refreshed} />);
-    await screen.getByRole("button", { name: /Dismiss alert/ }).click();
+    await screen.getByRole("button", { name: /Ignore ·/ }).click();
     await expect.element(screen.getByRole("alert")).toHaveTextContent("Alert changed.");
-    await expect.element(screen.getByRole("button", { name: /Dismiss alert/ })).toBeEnabled();
+    await expect.element(screen.getByRole("button", { name: /Ignore ·/ })).toBeEnabled();
     expect(refreshed).not.toHaveBeenCalled();
   }
   await using screen = await render(<InboxPanel inbox={null} onRefresh={refreshed} />);
@@ -197,6 +249,8 @@ it("offers decisions only while pending and shows what an applied proposal did",
       onChanged={() => {}}
     />,
   );
+  await expect.element(screen.getByText("No cleanup needs a decision.")).toBeVisible();
+  await screen.getByRole("button", { name: "History (1)" }).click();
   await expect.element(screen.getByText("Applied", { exact: true })).toBeVisible();
   await expect
     .element(screen.getByText(/Removed 2, skipped 0, failed 0, freed 5.0 GiB/))

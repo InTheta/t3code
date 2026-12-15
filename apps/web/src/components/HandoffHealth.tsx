@@ -34,6 +34,14 @@ export function HandoffHealth() {
     (state !== "disabled" &&
       state !== "starting" &&
       (state !== "ready" || freshness !== "current" || !!retrying || stalled.length > 0));
+  if (!warning && state === "ready")
+    return (
+      <p className="mt-1 text-xs text-muted-foreground">
+        Watcher connected · {checked ?? 0} handoffs checked
+        {age !== null ? " · checked " + age + "s before refresh" : ""}
+      </p>
+    );
+  if (!warning && state === "disabled") return null;
   return (
     <div className="mt-2 flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
       <strong className={warning ? "text-warning" : "text-foreground"}>

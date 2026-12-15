@@ -466,6 +466,12 @@ export interface InboxItem {
   readonly title: string;
   readonly detail: string;
   readonly link: string | null;
+  readonly owner?: string | null;
+  readonly nextAction?: string | null;
+  readonly deadline?: string | null;
+  readonly taskId?: string | null;
+  readonly expired?: boolean;
+  readonly stale?: boolean;
   readonly cardToken?: string | null;
   readonly dismissed?: boolean;
 }
@@ -522,6 +528,12 @@ export function parseInbox(value: unknown): Inbox | null {
       title: entry.title,
       detail: str(entry.detail) ?? "",
       link: str(entry.link),
+      owner: str(entry.owner),
+      nextAction: str(entry.nextAction),
+      deadline: str(entry.deadline),
+      expired: entry.expired === true,
+      stale: entry.stale === true,
+      taskId: str(entry.taskId),
       cardToken: str(entry.cardToken),
       dismissed: entry.dismissed === true,
     });
@@ -993,8 +1005,7 @@ export function updateFleetTrack(
 }
 
 export function manageInboxCard(item: InboxItem, signal: AbortSignal): Promise<ActionResult> {
-  const requestId = inboxRequestId(item);
-  if (requestId) return decideRequest(requestId, "dismiss", signal);
+  // Visibility and workflow decisions must never share a write path.
   if (!item.cardToken || !/^[a-f0-9]{64}$/.test(item.cardToken)) {
     return Promise.resolve({ ok: false, message: "This item has no dismissal control." });
   }

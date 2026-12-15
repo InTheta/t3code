@@ -51,9 +51,9 @@ interface Delivery {
 }
 
 const views = [
-  ["evidence", "Evidence"],
-  ["inbox", "Needs you"],
-  ["fleet", "Fleet"],
+  ["inbox", "Inbox"],
+  ["fleet", "Fleet · tasks"],
+  ["evidence", "Run details"],
   ["quality", "Quality"],
   ["sidecar", "Sidecar settings"],
 ] as const;
@@ -178,7 +178,14 @@ const managedRunFailures = {
 function DeliveryPage() {
   const router = useRouter();
   const navigate = useNavigate({ from: Route.fullPath });
-  const { ticket, pr, run, fleetTask, request, view = "evidence" } = Route.useSearch();
+  const {
+    ticket,
+    pr,
+    run,
+    fleetTask,
+    request,
+    view = ticket || run || pr ? "evidence" : "inbox",
+  } = Route.useSearch();
   const {
     delivery,
     pullRequestDelivery,
@@ -217,9 +224,9 @@ function DeliveryPage() {
     : [];
 
   return (
-    <main className="min-h-0 flex-1 overflow-auto p-6">
-      <div className="flex max-w-2xl items-center justify-between">
-        <h1 className="text-lg font-semibold">Delivery</h1>
+    <main className="min-h-0 min-w-0 flex-1 overflow-auto px-4 py-5 sm:px-7">
+      <div className="flex max-w-5xl items-center justify-between">
+        <h1 className="text-xl font-semibold tracking-tight">Delivery</h1>
         <button
           className="rounded-md border px-3 py-1 text-sm"
           onClick={() => void router.invalidate()}
@@ -227,18 +234,28 @@ function DeliveryPage() {
           Refresh
         </button>
       </div>
-      <p className="mt-2 text-sm text-muted-foreground" role="status">
-        {connection}
-      </p>
+      <details className="mt-1 max-w-5xl text-sm text-muted-foreground">
+        <summary className="cursor-pointer py-1">
+          {/^(local|hybrid|fleet) · /.test(connection) && !connection.includes("failed")
+            ? "Connected services"
+            : "Check sidecar connection"}
+        </summary>
+        <p className="break-words py-1" role="status">
+          {connection}
+        </p>
+      </details>
       {!loading && <HandoffHealth />}
-      <nav className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="Delivery views">
+      <nav
+        className="mt-3 flex max-w-5xl flex-wrap gap-x-4 border-b text-sm"
+        aria-label="Delivery views"
+      >
         {views.map(([id, label]) => (
           <Link
             key={id}
             to="/delivery"
-            search={id === "evidence" ? {} : { view: id }}
+            search={{ view: id }}
             aria-current={view === id ? "page" : undefined}
-            className={`rounded-md border px-3 py-1 ${view === id ? "bg-muted font-semibold" : ""}`}
+            className={`border-b-2 py-2 ${view === id ? "border-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           >
             {label}
             {id === "inbox" && waiting > 0 ? ` · ${waiting}` : ""}
@@ -248,7 +265,7 @@ function DeliveryPage() {
       {view === "inbox" &&
         (loading ? (
           <p className="mt-4 text-sm" role="status">
-            Reading what needs you…
+            Loading inbox…
           </p>
         ) : (
           <InboxPanel inbox={inbox} onRefresh={() => void router.invalidate()} />

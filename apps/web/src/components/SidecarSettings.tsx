@@ -142,7 +142,7 @@ export function SidecarSettings({
     <section className="mt-4 grid max-w-3xl gap-4" aria-label="Sidecar settings">
       <article className="rounded-lg border p-4 text-sm">
         <h2 className="font-medium">Disk and cleanup</h2>
-        <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1">
+        <dl className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           {filesystem && used !== null && (
             <>
               <dt className="text-muted-foreground">Disk</dt>
@@ -200,143 +200,152 @@ export function SidecarSettings({
           </dd>
         </dl>
         <p className="mt-3 text-muted-foreground">
-          This screen only changes the policy. Cleanup itself runs on the server with
-          <code className="mx-1">scripts/retention.py --apply</code>
-          and is never started from here.
+          Storage estimates reflect the last report. Cleanup is never started from here.
         </p>
       </article>
 
       <CleanupProposals proposals={proposals} onChanged={onChanged} />
 
-      <form
-        className="grid gap-4 rounded-lg border p-4 text-sm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!dirty || errors.size > 0 || saving) return;
-          setSaving(true);
-          setMessage(null);
-          void saveAndReload(patch, (result) => {
-            setSaving(false);
-            setMessage(result);
-            if (result.ok) {
-              setEdits({});
-              onChanged();
-            }
-          });
-        }}
-      >
-        <h2 className="font-medium">Retention policy</h2>
-        {groups.map((group) => (
-          <fieldset className="grid gap-3" key={group.title}>
-            <legend className="mb-1 font-medium text-muted-foreground">{group.title}</legend>
-            {group.fields.map((field) => {
-              const schema = retention.schema[field.key];
-              if (!schema) return null;
-              const value = values[field.key] ?? null;
-              const error = errors.get(field.key);
-              const source = retention.sources[field.key] ?? "default";
-              const id = `sidecar-${field.key}`;
-              return (
-                <div className="grid gap-1" key={field.key}>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="min-w-64" htmlFor={id}>
-                      {field.label}
-                    </label>
-                    {schema.type === "boolean" ? (
-                      <input
-                        id={id}
-                        type="checkbox"
-                        checked={value === true}
-                        onChange={(event) =>
-                          setEdits({ ...edits, [field.key]: event.target.checked })
-                        }
-                      />
-                    ) : (
-                      <>
+      <details className="min-w-0 rounded-lg border">
+        <summary className="cursor-pointer p-4 text-sm font-medium">
+          Retention policy {dirty && "· Unsaved changes"}
+        </summary>
+        <form
+          className="grid gap-4 border-t p-4 text-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!dirty || errors.size > 0 || saving) return;
+            setSaving(true);
+            setMessage(null);
+            void saveAndReload(patch, (result) => {
+              setSaving(false);
+              setMessage(result);
+              if (result.ok) {
+                setEdits({});
+                onChanged();
+              }
+            });
+          }}
+        >
+          <p>Choose what to keep. Save the policy before requesting a new cleanup preview.</p>
+          {groups.map((group) => (
+            <fieldset className="grid gap-3" key={group.title}>
+              <legend className="mb-1 font-medium text-muted-foreground">{group.title}</legend>
+              {group.fields.map((field) => {
+                const schema = retention.schema[field.key];
+                if (!schema) return null;
+                const value = values[field.key] ?? null;
+                const error = errors.get(field.key);
+                const source = retention.sources[field.key] ?? "default";
+                const id = `sidecar-${field.key}`;
+                return (
+                  <div className="grid gap-1" key={field.key}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="w-full sm:w-64" htmlFor={id}>
+                        {field.label}
+                      </label>
+                      {schema.type === "boolean" ? (
                         <input
                           id={id}
-                          className="w-28 rounded-md border bg-transparent px-2 py-1 disabled:opacity-50"
-                          type="number"
-                          step="any"
-                          min={schema.min ?? undefined}
-                          max={schema.max ?? undefined}
-                          disabled={value === null}
-                          aria-invalid={error ? true : undefined}
-                          aria-describedby={`${id}-help`}
-                          value={value === null ? "" : String(value)}
+                          type="checkbox"
+                          checked={value === true}
                           onChange={(event) =>
-                            setEdits({
-                              ...edits,
-                              [field.key]:
-                                event.target.value === "" ? null : Number(event.target.value),
-                            })
+                            setEdits({ ...edits, [field.key]: event.target.checked })
                           }
                         />
-                        {field.unit && <span className="text-muted-foreground">{field.unit}</span>}
-                        {schema.nullable && (
-                          <label className="flex items-center gap-1 text-muted-foreground">
-                            <input
-                              type="checkbox"
-                              checked={value === null}
-                              onChange={(event) =>
-                                setEdits({
-                                  ...edits,
-                                  [field.key]: event.target.checked
-                                    ? null
-                                    : (schema.min ?? 1) > 1
-                                      ? (schema.min ?? 1)
-                                      : 10,
-                                })
-                              }
-                            />
-                            No cap
-                          </label>
-                        )}
-                      </>
-                    )}
-                    <span className="text-xs text-muted-foreground">
-                      {source === "default" ? "default" : source}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground" id={`${id}-help`}>
-                    {field.help}
-                  </p>
-                  {error && (
-                    <p className="text-xs text-destructive" role="alert">
-                      {error}
+                      ) : (
+                        <>
+                          <input
+                            id={id}
+                            className="w-28 rounded-md border bg-transparent px-2 py-1 disabled:opacity-50"
+                            type="number"
+                            step="any"
+                            min={schema.min ?? undefined}
+                            max={schema.max ?? undefined}
+                            disabled={value === null}
+                            aria-invalid={error ? true : undefined}
+                            aria-describedby={`${id}-help`}
+                            value={value === null ? "" : String(value)}
+                            onChange={(event) =>
+                              setEdits({
+                                ...edits,
+                                [field.key]:
+                                  event.target.value === "" ? null : Number(event.target.value),
+                              })
+                            }
+                          />
+                          {field.unit && (
+                            <span className="text-muted-foreground">{field.unit}</span>
+                          )}
+                          {schema.nullable && (
+                            <label className="flex items-center gap-1 text-muted-foreground">
+                              <input
+                                type="checkbox"
+                                checked={value === null}
+                                onChange={(event) =>
+                                  setEdits({
+                                    ...edits,
+                                    [field.key]: event.target.checked
+                                      ? null
+                                      : (schema.min ?? 1) > 1
+                                        ? (schema.min ?? 1)
+                                        : 10,
+                                  })
+                                }
+                              />
+                              No cap
+                            </label>
+                          )}
+                        </>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {source === "default" ? "default" : source}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground" id={`${id}-help`}>
+                      {field.help}
                     </p>
-                  )}
-                </div>
-              );
-            })}
-          </fieldset>
-        ))}
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            className="rounded-md border px-3 py-1 disabled:opacity-50"
-            type="submit"
-            disabled={!dirty || errors.size > 0 || saving}
-          >
-            {saving ? "Saving…" : "Save policy"}
-          </button>
-          <button
-            className="rounded-md border px-3 py-1 disabled:opacity-50"
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => setEdits({})}
-          >
-            Discard changes
-          </button>
-          <button className="rounded-md border px-3 py-1" type="button" onClick={() => onChanged()}>
-            Refresh
-          </button>
-          {message && (
-            <span className={message.ok ? "text-success" : "text-destructive"} role="status">
-              {message.message}
-            </span>
-          )}
-        </div>
-      </form>
+                    {error && (
+                      <p className="text-xs text-destructive" role="alert">
+                        {error}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              className="rounded-md border px-3 py-1 disabled:opacity-50"
+              type="submit"
+              disabled={!dirty || errors.size > 0 || saving}
+            >
+              {saving ? "Saving…" : "Save policy"}
+            </button>
+            <button
+              className="rounded-md border px-3 py-1 disabled:opacity-50"
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => setEdits({})}
+            >
+              Discard changes
+            </button>
+            <button
+              className="rounded-md border px-3 py-1"
+              type="button"
+              onClick={() => onChanged()}
+            >
+              Refresh
+            </button>
+            {message && (
+              <span className={message.ok ? "text-success" : "text-destructive"} role="status">
+                {message.message}
+              </span>
+            )}
+          </div>
+        </form>
+      </details>
     </section>
   );
 }
