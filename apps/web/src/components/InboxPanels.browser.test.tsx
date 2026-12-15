@@ -51,27 +51,78 @@ const inbox: Inbox = {
 
 it("lists what needs a person first and says where new items are also sent", async () => {
   await using screen = await render(<InboxPanel inbox={inbox} onRefresh={() => {}} />);
-  await expect.element(screen.getByText("Needs a decision · 1")).toBeVisible();
-  await expect.element(screen.getByText("Review · 1")).toBeVisible();
-  await expect.element(screen.getByText("Updates · 1")).toBeVisible();
+  await expect.element(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("task");
+  await screen.getByRole("combobox", { name: "Group by" }).selectOptions("priority");
+  await expect
+    .element(screen.getByRole("heading", { level: 3 }).first())
+    .toHaveTextContent("LAB-1: implementation stage paused on provider quota");
+  await screen.getByRole("button", { name: "Review (1)" }).click();
+  await expect
+    .element(screen.getByRole("heading", { level: 3 }))
+    .toHaveTextContent("PR #4 changed after it was published");
+  await screen.getByRole("button", { name: "Clear filters" }).click();
   await expect.element(screen.getByText("New items are also sent to slack.")).toBeVisible();
   await expect.element(screen.getByRole("link", { name: /View run/ }).first()).toBeVisible();
-  await expect.element(screen.getByText(/The task stays open/)).toBeVisible();
+  await expect.element(screen.getByText(/Tasks and requests stay open/)).toBeVisible();
+});
+
+it("keeps scoped tasks and individual requests distinct in a partial inbox", async () => {
+  const request = (task: string, id: string) => ({
+    id: "needs-human:" + id,
+    kind: "needs-human",
+    severity: "action" as const,
+    title: "GH-327: Review release evidence",
+    taskId: "GH-327",
+    owner: "Release reviewer",
+    taskOwner: "Ada",
+    nextAction: "Check the build and confirm the release window.",
+    detail: "Release blocked",
+    deadline: "2026-12-16T19:00:00Z",
+    cardToken: id.repeat(4),
+    link: "/delivery?view=fleet&fleetTask=" + task + "&request=" + id,
+  });
+  const first = request("alpha.GH-327", "1234567890abcdef");
+  const second = {
+    ...request("alpha.GH-327", "1234567890abcdee"),
+    title: "GH-327: Confirm the rollback plan",
+  };
+  const other = { ...request("beta.GH-327", "1234567890abcded"), taskOwner: "Grace" };
+  await using screen = await render(
+    <InboxPanel
+      inbox={{ ...inbox, items: [first, second, other], truncated: true }}
+      onRefresh={() => {}}
+    />,
+  );
+  await expect.element(screen.getByText("alpha.GH-327")).toBeVisible();
+  await expect.element(screen.getByText("2 alerts")).toBeVisible();
+  await expect.element(screen.getByText("beta.GH-327")).toBeVisible();
+  await expect.element(screen.getByText(/Only part of the inbox/)).toBeVisible();
+  await screen.getByRole("searchbox").fill("Ada");
+  await expect.element(screen.getByText("beta.GH-327")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("link", { name: "Review request" }).first())
+    .toHaveAttribute("href", first.link);
+  await expect
+    .element(screen.getByRole("link", { name: "Review request" }).last())
+    .toHaveAttribute("href", second.link);
+  await screen.getByRole("searchbox").fill("not-found");
+  await expect.element(screen.getByText("No loaded alerts match your filters.")).toBeVisible();
 });
 
 it("links to the exact task and can restore a dismissed alert", async () => {
   const notice = inbox.items[1];
   if (!notice) throw new Error("Missing publication alert fixture");
-  const item = { ...notice, dismissed: true };
+  const item = { ...notice, dismissed: true, ignoredBy: "Ada", ignoredAt: "2026-11-27T14:30:00Z" };
   const refreshed = vi.fn();
   await using screen = await render(
     <InboxPanel inbox={{ ...inbox, items: [item] }} onRefresh={refreshed} />,
   );
-  await expect.element(screen.getByText("Nothing is waiting on you.")).toBeVisible();
+  await expect.element(screen.getByText(/All loaded alerts are in Ignored/)).toBeVisible();
   await screen.getByRole("button", { name: "Ignored (1)" }).click();
   await expect
     .element(screen.getByRole("link", { name: "Open task" }))
     .toHaveAttribute("href", "/delivery?view=fleet&fleetTask=GH-2");
+  await expect.element(screen.getByText(/Ignored by Ada on/)).toBeVisible();
   await screen.getByRole("button", { name: /Restore/ }).click();
   await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(item, expect.anything()));
   await vi.waitFor(() => expect(refreshed).toHaveBeenCalled());
@@ -95,7 +146,7 @@ it("ignores a human alert without deciding the request", async () => {
     <InboxPanel inbox={{ ...inbox, items: [request] }} onRefresh={() => {}} />,
   );
   await screen.getByRole("combobox", { name: "Group by" }).selectOptions("owner");
-  await expect.element(screen.getByText("Ada · 1")).toBeVisible();
+  await expect.element(screen.getByText("Ada", { exact: true }).first()).toBeVisible();
   await expect.element(screen.getByText("Expired")).toBeVisible();
   await screen.getByRole("button", { name: /Ignore · Confirm handoff/ }).click();
   await vi.waitFor(() => expect(manageInboxCard).toHaveBeenCalledWith(request, expect.anything()));
@@ -143,7 +194,7 @@ it("lets the operator find, review and cancel an obsolete request before closing
     <InboxPanel inbox={{ ...inbox, items: [...inbox.items, request] }} onRefresh={refreshed} />,
   );
   await screen.getByRole("searchbox", { name: "Search inbox" }).fill("gh-327");
-  await expect.element(screen.getByText("Needs a decision · 1")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Needs a decision (1)" })).toBeVisible();
   await expect
     .element(screen.getByRole("link", { name: "Review request" }))
     .toHaveAttribute("href", request.link);
@@ -175,7 +226,7 @@ it("keeps a failed dismissal actionable and lets the operator retry the connecti
   expect(refreshed).toHaveBeenCalledTimes(1);
 });
 
-it("says when nothing is waiting, when settings are bad and when the sidecar is away", async () => {
+it("says when the inbox is empty, when settings are bad and when the sidecar is away", async () => {
   {
     await using screen = await render(
       <InboxPanel
@@ -183,7 +234,7 @@ it("says when nothing is waiting, when settings are bad and when the sidecar is 
         onRefresh={() => {}}
       />,
     );
-    await expect.element(screen.getByText("Nothing is waiting on you.")).toBeVisible();
+    await expect.element(screen.getByText("No active alerts in this inbox.")).toBeVisible();
     await expect.element(screen.getByRole("alert")).toBeVisible();
     await expect
       .element(screen.getByText(/defaults are in use: channels must be a list/))

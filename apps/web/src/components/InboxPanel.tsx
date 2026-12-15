@@ -1,5 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- fork-only operator screen, English only */
 import { Link } from "@tanstack/react-router";
+import { ChevronRight, Clock3, CornerDownRight, Inbox as InboxIcon } from "lucide-react";
+import { Input } from "~/components/ui/input";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
@@ -20,7 +22,7 @@ const heading: Record<Severity, string> = {
 const order = ["action", "warning", "info"] as const;
 const colours = {
   action: "bg-warning",
-  warning: "bg-primary",
+  warning: "bg-info",
   info: "bg-muted-foreground",
 };
 
@@ -59,7 +61,7 @@ export function CardAction({
     setBusy(false);
   };
   return (
-    <div className="grid max-w-sm gap-1">
+    <div className="grid min-w-0 max-w-sm gap-1">
       {confirming ? (
         <div className="grid gap-2 rounded-md border p-3">
           <p>
@@ -126,16 +128,27 @@ export function CardAction({
   );
 }
 
-function Item({ item, onRefresh }: { item: InboxItem; onRefresh: () => void }) {
+function displayTime(value?: string | null) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function Item({
+  item,
+  onRefresh,
+  groupedByTask,
+}: {
+  item: InboxItem;
+  onRefresh: () => void;
+  groupedByTask: boolean;
+}) {
   const search = inboxSearch(item.link);
-  const task = item.taskId || search?.fleetTask || search?.ticket;
-  const date = item.deadline && Date.parse(item.deadline);
-  const due =
-    typeof date === "number" && Number.isFinite(date)
-      ? new Date(date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-      : null;
-  const title =
-    task && item.title.startsWith(task + ": ") ? item.title.slice(task.length + 2) : item.title;
+  const task = search?.fleetTask || item.taskId || search?.ticket;
+  const due = displayTime(item.deadline);
+  const ignoredAt = displayTime(item.ignoredAt);
+  const prefix = [task, item.taskId].find((id) => id && item.title.startsWith(id + ": "));
+  const title = prefix ? item.title.slice(prefix.length + 2) : item.title;
+  const reference = search?.request ? null : (item.requestId ?? inboxRequestId(item));
   const open = search?.request
     ? "Review request"
     : search?.fleetTask
@@ -144,39 +157,87 @@ function Item({ item, onRefresh }: { item: InboxItem; onRefresh: () => void }) {
         ? "Open settings"
         : search?.run || search?.ticket
           ? "View run"
-          : "Open";
+          : search?.view === "quality"
+            ? "Open quality"
+            : "Open fleet";
   return (
-    <li className="grid min-w-0 gap-2 px-4 py-3 text-sm hover:bg-muted/25">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {task && <strong className="text-foreground">{task}</strong>}
-        <span className="capitalize">{item.kind.replaceAll(/[-_]/g, " ")}</span>
-        {item.owner && <span>Owner · {item.owner}</span>}
-        {(due || item.expired || item.stale) && (
-          <span className={item.expired || item.stale ? "font-medium text-warning" : ""}>
-            {item.expired ? "Expired" : item.stale ? "Outdated" : "Due"} {due}
+    <li className="flex min-w-0 flex-wrap items-start gap-x-5 gap-y-2 px-3 py-3 text-sm wrap-anywhere hover:bg-muted/20 @lg:px-4">
+      <div className="grid min-w-0 flex-1 basis-96 gap-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <span className={"size-2 rounded-full " + colours[item.severity]} />
+            {heading[item.severity]}
           </span>
+          {task && !(groupedByTask && search?.fleetTask) && (
+            <strong className="text-foreground">{task}</strong>
+          )}
+          {item.kind !== "needs-human" && (
+            <span className="first-letter:uppercase">
+              {item.kind === "ready-for-pr" ? "Ready for PR" : item.kind.replaceAll(/[-_]/g, " ")}
+            </span>
+          )}
+          {(due || item.expired) && (
+            <span
+              className={
+                "inline-flex items-center gap-1 font-medium tabular-nums " +
+                (item.expired ? "text-destructive" : "text-foreground")
+              }
+            >
+              <Clock3 aria-hidden className="size-3.5 text-warning" />
+              {item.expired ? "Expired" : "Due"} {due}
+            </span>
+          )}
+          {item.stale && <span className="font-medium text-warning">Outdated</span>}
+        </div>
+        <h3 className="font-semibold">{title}</h3>
+        {item.nextAction && (
+          <p className="flex max-w-prose items-start gap-1.5">
+            <CornerDownRight aria-hidden className="mt-0.5 size-4 shrink-0 text-info" />
+            <span>
+              <span className="sr-only">Next step </span>
+              {item.nextAction}
+            </span>
+          </p>
+        )}
+        {!item.nextAction && item.detail && (
+          <p className="max-w-prose text-muted-foreground">{item.detail}</p>
+        )}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground empty:hidden">
+          {item.owner && (
+            <span>
+              Action for <strong className="font-medium text-foreground">{item.owner}</strong>
+            </span>
+          )}
+          {item.taskOwner && (
+            <span>
+              Task owner <strong className="font-medium text-foreground">{item.taskOwner}</strong>
+            </span>
+          )}
+          {item.dismissed && (item.ignoredBy || ignoredAt) && (
+            <span>
+              Ignored{item.ignoredBy && " by " + item.ignoredBy}
+              {ignoredAt && " on " + ignoredAt}
+            </span>
+          )}
+        </div>
+        {((item.nextAction && item.detail) || reference) && (
+          <details className="text-muted-foreground">
+            <summary className="w-fit cursor-pointer text-xs hover:text-foreground">
+              Alert details
+            </summary>
+            {item.nextAction && <p className="mt-1 whitespace-pre-wrap">{item.detail}</p>}
+            {reference && (
+              <p>
+                Request <code>{reference}</code>
+              </p>
+            )}
+          </details>
         )}
       </div>
-      <h3 className="font-medium wrap-anywhere">{title}</h3>
-      {item.nextAction && (
-        <p className="wrap-anywhere">
-          <span className="font-medium">Next step · </span>
-          {item.nextAction}
-        </p>
-      )}
-      {item.detail &&
-        (item.nextAction ? (
-          <details className="text-muted-foreground">
-            <summary className="cursor-pointer text-xs">Why this appeared</summary>
-            <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{item.detail}</p>
-          </details>
-        ) : (
-          <p className="text-muted-foreground wrap-anywhere">{item.detail}</p>
-        ))}
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex min-w-0 flex-wrap items-start gap-1">
         {search && search.view !== "inbox" && (
           <Link
-            className="rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-85"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 sm:text-xs"
             to="/delivery"
             search={search}
           >
@@ -224,7 +285,7 @@ function ClearOutdated({ items, onRefresh }: { items: InboxItem[]; onRefresh: ()
               </li>
             ))}
           </ul>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" disabled={busy} onClick={() => void clear()}>
               {busy ? "Clearing…" : "Move to Ignored"}
             </Button>
@@ -253,7 +314,7 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
   const [ignored, setIgnored] = useState(false);
   const [priority, setPriority] = useState<Severity | null>(null);
   const [search, setSearch] = useState("");
-  const [byOwner, setByOwner] = useState(false);
+  const [groupBy, setGroupBy] = useState("task");
   if (!inbox)
     return (
       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
@@ -277,6 +338,10 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
           item.id,
           item.taskId,
           item.owner,
+          item.taskOwner,
+          item.ignoredBy,
+          item.threadId,
+          item.requestId,
           item.nextAction,
           inboxSearch(item.link)?.fleetTask,
         ].some((value) => value?.toLowerCase().includes(query))),
@@ -290,57 +355,81 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
       item.severity !== "action" &&
       !inboxRequestId(item),
   );
+  const tasks = new Set<string>();
   const grouped = new Map<string, InboxItem[]>();
   for (const severity of order) {
     for (const item of visible) {
       if (item.severity !== severity) continue;
-      const key = byOwner ? item.owner || "Unassigned" : heading[severity];
+      const task = inboxSearch(item.link)?.fleetTask;
+      if (task) tasks.add(task);
+      const key =
+        groupBy === "task"
+          ? (task ?? "Other alerts")
+          : groupBy === "owner"
+            ? item.owner || "Unassigned"
+            : heading[severity];
       const group = grouped.get(key) ?? [];
       group.push(item);
       grouped.set(key, group);
     }
   }
+
   return (
-    <section className="mt-5 grid max-w-5xl gap-4" aria-label="Delivery inbox">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">{ignored ? "Ignored alerts" : "Team inbox"}</h2>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            {ignored
-              ? "Restore an alert to bring it back to the shared inbox."
-              : "Ignore hides an alert for everyone. The task stays open. You can restore it from Ignored."}
-          </p>
+    <section
+      className="@container mt-4 grid min-w-0 max-w-5xl grid-cols-1 gap-3 text-sm wrap-anywhere"
+      aria-label="Delivery inbox"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <InboxIcon className="size-5 text-info" aria-hidden />
+          Team inbox
+        </h2>
+        <div role="group" aria-label="Alert visibility" className="flex flex-wrap gap-1">
+          {[false, true].map((hidden) => (
+            <Button
+              key={String(hidden)}
+              size="sm"
+              variant={hidden === ignored ? "default" : "ghost"}
+              type="button"
+              aria-pressed={hidden === ignored}
+              onClick={() => {
+                if (ignored === hidden) return;
+                setIgnored(hidden);
+                setPriority(null);
+                setSearch("");
+              }}
+            >
+              {hidden
+                ? "Ignored (" + ignoredCount + ")"
+                : "Active (" + (inbox.items.length - ignoredCount) + ")"}
+            </Button>
+          ))}
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          type="button"
-          onClick={() => {
-            setIgnored(!ignored);
-            setPriority(null);
-            setSearch("");
-          }}
-        >
-          {ignored ? "Back to inbox" : "Ignored (" + ignoredCount + ")"}
-        </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <input
-          type="search"
-          aria-label="Search inbox"
-          placeholder="Find a task, person or request"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="min-w-0 flex-auto rounded-md border bg-transparent px-3 py-2"
-        />
+      {inbox.truncated && (
+        <p role="status" className="border-l-2 border-warning bg-warning/10 px-3 py-2">
+          Only part of the inbox is shown. Counts and filters apply to loaded alerts only.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 basis-64">
+          <Input
+            type="search"
+            aria-label="Search inbox"
+            placeholder="Find a task, person or request"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
         <select
-          className="rounded-md border bg-background px-2 py-2"
+          className="h-8 max-w-full rounded-md border bg-background px-2 text-sm"
           aria-label="Group by"
-          value={byOwner ? "owner" : "priority"}
-          onChange={(e) => setByOwner(e.target.value === "owner")}
+          value={groupBy}
+          onChange={(e) => setGroupBy(e.target.value)}
         >
+          <option value="task">Group by task</option>
           <option value="priority">Group by priority</option>
-          <option value="owner">Group by owner</option>
+          <option value="owner">Group by action recipient</option>
         </select>
       </div>
       <div
@@ -353,7 +442,7 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
             key={key ?? "all"}
             size="sm"
             type="button"
-            variant={priority === key ? "secondary" : "ghost"}
+            variant={priority === key ? "outline" : "ghost"}
             aria-pressed={priority === key}
             onClick={() => setPriority(key)}
           >
@@ -361,6 +450,11 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
             {key ? matches.filter((i) => i.severity === key).length : matches.length})
           </Button>
         ))}
+        {tasks.size > 0 && (
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {tasks.size} linked {tasks.size === 1 ? "task" : "tasks"}
+          </span>
+        )}
         {(search || priority) && (
           <Button
             type="button"
@@ -375,13 +469,23 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
           </Button>
         )}
       </div>
-      {outdated.length > 0 && (
-        <ClearOutdated
-          key={outdated.map((i) => i.cardToken).join(",")}
-          items={outdated}
-          onRefresh={onRefresh}
-        />
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs leading-5 text-muted-foreground">
+        <p className="max-w-3xl">
+          {ignored
+            ? "Restore returns an alert to the team inbox. Open a task or request to see its current status."
+            : "Open to review. Ignore hides an alert for everyone until restored. Tasks and requests stay open."}
+        </p>
+        {outdated.length > 0 && (
+          <div className="grid min-w-0 justify-items-start gap-1">
+            <ClearOutdated
+              key={outdated.map((i) => i.cardToken).join(",")}
+              items={outdated}
+              onRefresh={onRefresh}
+            />
+            <span>Moves matching outdated notices to Ignored for everyone.</span>
+          </div>
+        )}
+      </div>
       {inbox.configError && (
         <p className="text-sm text-destructive" role="alert">
           Notification settings are invalid and defaults are in use: {inbox.configError}
@@ -390,33 +494,43 @@ export function InboxPanel({ inbox, onRefresh }: { inbox: Inbox | null; onRefres
       {!visible.length && (
         <p className="rounded-lg border p-4 text-sm" role="status">
           {query || priority
-            ? "No items match your filters."
+            ? "No loaded alerts match your filters."
             : ignored
-              ? "No ignored alerts."
-              : "Nothing is waiting on you."}
+              ? "No ignored alerts in this list."
+              : inbox.truncated
+                ? "No active alerts in the loaded portion."
+                : ignoredCount
+                  ? "All loaded alerts are in Ignored. Requests may still need a decision."
+                  : "No active alerts in this inbox."}
         </p>
       )}
-      {Array.from(grouped, ([key, items]) => (
-        <details open key={key} className="min-w-0 rounded-lg border">
-          <summary className="cursor-pointer rounded-lg bg-muted/40 px-4 py-2 text-sm font-medium">
-            <span
-              className={
-                "mx-2 inline-block size-2 rounded-full " + colours[items[0]?.severity ?? "info"]
-              }
-            />
-            {key} · {items.length}
-          </summary>
-          <ul className="divide-y">
-            {items.map((item) => (
-              <Item key={item.id} item={item} onRefresh={onRefresh} />
-            ))}
-          </ul>
-        </details>
-      ))}
-      {inbox.truncated && (
-        <p className="text-sm text-muted-foreground">
-          Only part of the inbox is shown. Counts apply to the loaded items.
-        </p>
+      {visible.length > 0 && (
+        <div className="divide-y overflow-clip rounded-lg border">
+          {Array.from(grouped, ([key, items]) => (
+            <details open key={groupBy + key} className="group/task min-w-0">
+              <summary className="flex cursor-pointer list-none items-center gap-2 bg-info/7 px-3 py-2 hover:bg-info/12">
+                <ChevronRight
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground group-open/task:rotate-90"
+                />
+                <span className="font-semibold">{key}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {items.length} {items.length === 1 ? "alert" : "alerts"}
+                </span>
+              </summary>
+              <ul className="divide-y">
+                {items.map((item) => (
+                  <Item
+                    key={item.id}
+                    item={item}
+                    onRefresh={onRefresh}
+                    groupedByTask={groupBy === "task"}
+                  />
+                ))}
+              </ul>
+            </details>
+          ))}
+        </div>
       )}
       {notified.length > 0 && (
         <p className="text-xs text-muted-foreground">
