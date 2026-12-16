@@ -92,6 +92,7 @@ export function gitManagerTestLayer(
     status: unused("GitManager.status"),
     localStatus: unused("GitManager.localStatus"),
     remoteStatus: unused("GitManager.remoteStatus"),
+    githubPullRequestsByHead: unused("GitManager.githubPullRequestsByHead"),
     branchPullRequest: () => Effect.succeed(null),
     commitPullRequest: () => Effect.succeed(null),
     checkedOutPullRequest: () => Effect.succeed(false),

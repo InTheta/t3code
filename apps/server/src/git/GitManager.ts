@@ -213,6 +213,12 @@ export class GitManager extends Context.Service<
     readonly status: (
       input: VcsStatusInput,
     ) => Effect.Effect<VcsStatusResult, GitManagerServiceError>;
+    readonly githubPullRequestsByHead: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly head: string;
+      readonly state: ChangeRequest["state"] | "all";
+    }) => Effect.Effect<ReadonlyArray<ChangeRequest>, GitManagerServiceError>;
     readonly localStatus: (
       input: VcsStatusInput,
       options?: GitLocalStatusOptions,
@@ -3271,7 +3277,7 @@ export const make = Effect.gen(function* () {
       phase: "pr",
       label: `Creating ${terms.singular}...`,
     });
-    yield* provider
+    const creation = yield* provider
       .createChangeRequest({
         cwd,
         baseRefName: baseBranch,
@@ -3290,7 +3296,29 @@ export const make = Effect.gen(function* () {
         bodyFile,
         ...(draft ? { draft: true } : {}),
       })
-      .pipe(Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)));
+      .pipe(
+        Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.ignore)),
+        Effect.asVoid,
+        Effect.catch((error) => Effect.succeed(error)),
+      );
+
+    // A second creator may have won after our preflight. Never replay a write.
+    if (creation !== undefined) {
+      if (provider.kind !== "github" || !/pull request already exists\b/iu.test(creation.detail))
+        return yield* creation;
+      const winner = yield* findOpenPr(cwd, headContext, undefined, baseBranch).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (!winner) return yield* creation;
+      return {
+        status: "opened_existing" as const,
+        url: winner.url,
+        number: winner.number,
+        baseBranch: winner.baseRefName,
+        headBranch: winner.headRefName,
+        title: winner.title,
+      };
+    }
 
     // The PR already exists at this point, so a failed lookup only loses its metadata.
     const created = yield* findOpenPr(cwd, headContext, undefined, baseBranch).pipe(
@@ -5153,6 +5181,23 @@ export const make = Effect.gen(function* () {
     localStatus,
     remoteStatus,
     status,
+    githubPullRequestsByHead: Effect.fn("GitManager.githubPullRequestsByHead")(function* (input) {
+      const provider = yield* sourceControlProvider(input.cwd);
+      if (provider.kind !== "github")
+        return yield* new SourceControlProviderError({
+          provider: provider.kind,
+          operation: "listChangeRequests",
+          cwd: input.cwd,
+          detail: "This checkout is not a GitHub repository.",
+        });
+      return yield* provider.listChangeRequests({
+        cwd: input.cwd,
+        repository: input.repository,
+        headSelector: input.repository.split("/")[0] + ":" + input.head,
+        state: input.state,
+        limit: 100,
+      });
+    }),
     branchPullRequest,
     commitPullRequest,
     checkedOutPullRequest,

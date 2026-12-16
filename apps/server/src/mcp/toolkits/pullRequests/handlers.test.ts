@@ -356,6 +356,54 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect(
+      "resolves an agent's GitHub branch query outside the calling project without text search",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({
+            git: {
+              githubPullRequestsByHead: (input) => {
+                expect(input).toMatchObject({
+                  repository: "Owner/Gateway",
+                  head: "fix/ranking",
+                  state: "open",
+                });
+                const row = {
+                  provider: SourceControlProviderKind.make("github"),
+                  number: 313,
+                  title: "Rank",
+                  url: "https://github.com/owner/gateway/pull/313",
+                  headRefName: "fix/ranking",
+                  baseRefName: "main",
+                  state: "open" as const,
+                  updatedAt: Option.none(),
+                  headRepositoryNameWithOwner: "owner/gateway",
+                };
+                return Effect.succeed([
+                  row,
+                  { ...row, headRepositoryNameWithOwner: "fork/t3code" },
+                  { ...row, baseRefName: "dev" },
+                  { ...row, headRefName: "fix/Ranking" },
+                ]);
+              },
+            },
+          });
+          for (const args of [
+            { query: "repo:Owner/Gateway head:fix/ranking base:main" },
+            { repository: "Owner/Gateway", head: "fix/ranking", base: "main" },
+          ]) {
+            const page = yield* harness.call("pull_request_list", args);
+            expect(page.pullRequests.map((p) => p.number)).toEqual([313]);
+          }
+          expect(
+            (yield* harness
+              .call("pull_request_list", { repository: "bad/path/repo", head: "fix/ranking" })
+              .pipe(Effect.flip))._tag,
+          ).toBe("PullRequestForgeError");
+          expect(yield* Ref.get(harness.commands)).toEqual([]);
+        }),
+    );
+
     it.effect("links by URL with source agent on the token's thread", () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness();

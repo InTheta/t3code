@@ -687,7 +687,7 @@ export const ListPullRequestsResult = Schema.Struct({
       isDraft: Schema.Boolean,
       reviewDecision: Schema.NullOr(PullRequestReviewDecision),
       checksState: Schema.NullOr(PullRequestChecksState),
-      updatedAt: Schema.String,
+      updatedAt: Schema.NullOr(Schema.String),
     }),
   ),
   truncated: Schema.Boolean,
@@ -755,18 +755,22 @@ const ReadPullRequestTool = Tool.make("pull_request_read", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
 
 const ListPullRequestsTool = Tool.make("pull_request_list", {
-  description: "List PRs in this thread's repository, recently updated first.",
+  description:
+    "List PRs by free text in this thread's repository. Before opening or retrying a GitHub PR, use repository (owner/name), head (same-repo branch) and base for a direct lookup on GitHub.com from a GitHub.com checkout. Link the matching open PR with link_pull_request and use watch_pull_request for CI when requested. Never submit a second form for an existing PR.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     state: Schema.optional(PullRequestListState.annotate({ description: "Default: open." })),
     involvement: Schema.optional(PullRequestInvolvement),
+    repository: Schema.optional(TrimmedNonEmptyString),
+    head: Schema.optional(TrimmedNonEmptyString),
+    base: Schema.optional(TrimmedNonEmptyString),
     query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
     limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
     cursor: Schema.optional(TrimmedNonEmptyString),
   }),
   success: ListPullRequestsResult,
   failure: PullRequestToolError,
-  dependencies: forgeDependencies,
+  dependencies: [...forgeDependencies, GitManager.GitManager],
 })
   .annotate(Tool.Title, "List pull requests")
   .annotate(Tool.Readonly, true)
@@ -782,7 +786,7 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
 
 const CreatePullRequestTool = Tool.make("pull_request_create", {
   description:
-    "Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
+    "Prefer this tool over an interactive GitHub form when authorised to create a PR in this checkout. Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),

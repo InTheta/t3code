@@ -23,6 +23,7 @@ import {
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as FileSystem from "effect/FileSystem";
@@ -1261,6 +1262,76 @@ const make = Effect.gen(function* () {
     pull_request_list: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestForgeError, undefined);
+        // GitHub search quotes free text. Route the common agent query to the
+        // repository's branch endpoint instead of searching for literal qualifiers.
+        const legacy = /^repo:([^\s]+)\s+head:([^\s:]+)(?:\s+base:([^\s:]+))?$/u.exec(
+          input.query ?? "",
+        );
+        const repository = input.repository ?? legacy?.[1];
+        const head = input.head ?? legacy?.[2];
+        const base = input.base ?? legacy?.[3];
+        if (repository || head || base || /^(?:repo|head):/u.test(input.query ?? "")) {
+          if (
+            !repository ||
+            !/^[\w.-]+\/[\w.-]+$/u.test(repository) ||
+            !head ||
+            /[:\s]/u.test(head) ||
+            input.cursor ||
+            (input.involvement && input.involvement !== "all") ||
+            (input.query && (!legacy || input.repository || input.head || input.base))
+          ) {
+            return yield* new PullRequestForgeError({
+              detail:
+                "Use repository (owner/name), head (branch) and optional base without search text, involvement or cursor.",
+            });
+          }
+          const known = yield* projects
+            .listShells()
+            .pipe(Effect.mapError((cause) => new PullRequestListFailedError({ cause })));
+          // GitHub supports reads without a target checkout. Keep credentials on
+          // the same host and never redirect a write into the caller's repository.
+          const caller = known.find((p) => p.id === thread.projectId);
+          const publicGitHub = caller?.repositoryIdentity?.canonicalKey
+            .toLowerCase()
+            .startsWith("github.com/");
+          const project =
+            projectForPullRequest(known, { host: "github.com", repository }, caller) ??
+            (publicGitHub ? caller : undefined);
+          if (!project) return yield* new PullRequestProjectNotFoundError({ repository });
+          const state = input.state ?? "open";
+          const rows = yield* git
+            .githubPullRequestsByHead({ cwd: project.workspaceRoot, repository, head, state })
+            .pipe(Effect.mapError(forgeFailure));
+          const matches = rows.filter(
+            (row) =>
+              row.headRefName === head &&
+              (base === undefined || row.baseRefName === base) &&
+              (state === "all" || row.state === state) &&
+              row.headRepositoryNameWithOwner?.toLowerCase() === repository.toLowerCase() &&
+              row.url.toLowerCase() ===
+                "https://github.com/" + repository.toLowerCase() + "/pull/" + row.number,
+          );
+          const limit = input.limit ?? 30;
+          return {
+            pullRequests: matches.slice(0, limit).map((row) => ({
+              number: row.number,
+              title: row.title,
+              url: row.url,
+              headBranch: row.headRefName,
+              baseBranch: row.baseRefName,
+              author: null,
+              state: row.state,
+              isDraft: row.isDraft ?? false,
+              reviewDecision: null,
+              checksState: null,
+              updatedAt: Option.isSome(row.updatedAt)
+                ? DateTime.formatIso(row.updatedAt.value)
+                : null,
+            })),
+            truncated: matches.length > limit || rows.length === 100,
+            nextCursor: null,
+          };
+        }
         const listed = yield* pullRequests
           .list({
             projectId: thread.projectId,
@@ -1401,7 +1472,7 @@ const make = Effect.gen(function* () {
           : createOnceApproved;
         if (created.url === undefined) {
           return yield* new PullRequestForgeError({
-            detail: `The host accepted the PR but does not list it yet. Find it with pull_request_list.${created.notDrafted === undefined ? "" : " It was not made a draft."}`,
+            detail: `The host accepted the PR but does not list it yet. Do not submit again. Use pull_request_list with the repository, head ${created.headBranch} and base ${created.baseBranch}, then link the matching PR.${created.notDrafted === undefined ? "" : " It was not made a draft."}`,
           });
         }
         const target = yield* resolveTarget({ url: created.url }, project);
