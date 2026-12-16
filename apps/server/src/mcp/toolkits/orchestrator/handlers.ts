@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -112,8 +113,41 @@ const handlers = {
     (input) => input.scheduledTaskId === undefined,
     McpToolAccess.startsThreads(
       () => ({}),
-      ({ prompt, schedule, ...input }) =>
+      ({ prompt, schedule, wakeAfterSeconds, ...input }) =>
         Effect.gen(function* () {
+          if (wakeAfterSeconds !== undefined) {
+            if (
+              !prompt ||
+              schedule ||
+              input.projectId ||
+              input.freshSession ||
+              input.sendMode === "auto" ||
+              input.bindToCurrentThread === false ||
+              input.enabled === false
+            ) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message:
+                  "For a one-time wake, pass prompt and wakeAfterSeconds in the current thread without another schedule or target.",
+              });
+            }
+            const scope = yield* McpInvocationContext.McpInvocationContext;
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            return yield* service.scheduleTask(
+              scope,
+              {
+                ...input,
+                prompt,
+                schedule: {
+                  type: "once",
+                  runAt: DateTime.formatIso(
+                    DateTime.add(yield* DateTime.now, { seconds: wakeAfterSeconds }),
+                  ),
+                },
+              },
+              true,
+            );
+          }
           if (prompt === undefined || schedule === undefined) {
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
@@ -130,6 +164,7 @@ const handlers = {
     McpToolAccess.writes(
       ({
         scheduledTaskId,
+        wakeAfterSeconds,
         prompt,
         title,
         schedule,
@@ -140,6 +175,11 @@ const handlers = {
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
+          if (wakeAfterSeconds !== undefined)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "Use schedule to edit an existing task.",
+            });
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* service.updateScheduledTask(scope, {

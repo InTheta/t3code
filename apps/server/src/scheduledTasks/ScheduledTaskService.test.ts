@@ -902,6 +902,97 @@ it.effect.each([
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect(
+  "a saved wake survives downtime, stays on the original thread and cannot be rearmed by replay",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+      const projectId = ProjectId.make("project:test");
+      const threadId = ThreadId.make("thread:wake");
+      const source = RunId.make("run:wake");
+      const input = {
+        commandId: ScheduledTaskService.wakeCommandId(source),
+        title: "Check",
+        prompt: "Read candidate health",
+        enabled: true,
+        schedule: { type: "once", runAt: "2026-11-01T07:01:00.000Z" },
+        projectId,
+        threadId,
+        threadMode: "continue",
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      } as const;
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* seedThread(threadId, projectId);
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("seed:wake"),
+              type: "run.created",
+              threadId,
+              occurredAt: now,
+              payload: makeRun(threadId, source, now, {
+                ordinal: 1,
+                status: "completed",
+                userMessageId: MessageId.make("message:wake"),
+              }),
+            },
+          ],
+        });
+        const { task } = yield* service.upsert(input);
+        const duplicate = yield* service.upsert({
+          ...input,
+          prompt: "ignore duplicate",
+          schedule: { type: "once", runAt: "2026-11-01T09:00:00.000Z" },
+        });
+        assert.equal(duplicate.task.id, task.id);
+        assert.equal(duplicate.task.nextRunAt, input.schedule.runAt);
+        assert.equal(duplicate.task.prompt, input.prompt);
+        const paused = yield* service.upsert({
+          ...input,
+          commandId: ScheduledTaskService.wakeCommandId("paused"),
+        });
+        yield* service.setEnabled({ id: paused.task.id, enabled: false });
+        assert.isFalse(
+          (yield* service.upsert({
+            ...input,
+            commandId: ScheduledTaskService.wakeCommandId("paused"),
+          })).task.enabled,
+        );
+        yield* service.upsert({
+          ...input,
+          commandId: ScheduledTaskService.wakeCommandId("older"),
+          prompt: "obsolete",
+        });
+      }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql })));
+      yield* TestClock.adjust("10 minutes");
+      for (let pass = 0; pass < 2; pass++) {
+        yield* Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          const manager = yield* ThreadManagementService.ThreadManagementService;
+          yield* TestClock.adjust("1 minute");
+          const { runs, messages } = yield* manager.getThreadRecords(threadId, [
+            "runs",
+            "messages",
+          ]);
+          assert.equal(runs.length, 2);
+          assert.deepEqual(
+            messages.filter((m) => m.scheduledTaskId !== undefined).map((m) => m.text),
+            [input.prompt],
+          );
+          const tasks = (yield* service.list()).tasks;
+          assert.isTrue(tasks.every((t) => !t.enabled || t.nextRunAt === null));
+        }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql })));
+      }
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("a one-time task is removed once its turn completes", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));

@@ -238,6 +238,7 @@ export interface OrchestratorMcpServiceShape {
   readonly scheduleTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpScheduleTaskInput,
+    wake?: boolean,
   ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
   readonly listScheduledTasks: (
     scope: McpInvocationScope,
@@ -2683,7 +2684,11 @@ const make = Effect.gen(function* () {
   });
 
   return OrchestratorMcpService.of({
-    scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
+    scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (
+      scope,
+      input,
+      wake = false,
+    ) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
@@ -2704,16 +2709,41 @@ const make = Effect.gen(function* () {
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
+      let wakeCommand: CommandId | undefined;
+      if (wake) {
+        if (
+          !parent ||
+          parent.thread.lineage.relationshipToParent === "subagent" ||
+          !bindToCurrentThread ||
+          input.schedule.type !== "once" ||
+          input.freshSession ||
+          input.sendMode === "auto"
+        ) {
+          return yield* failure(
+            "invalid_request",
+            "A wake needs an active lead thread. Delegates should return the next check to their lead.",
+          );
+        }
+        yield* assertLiveCaller(scope, parent);
+        const source = ThreadManagementService.latestActiveRun(parent);
+        if (!source || source.status !== "running")
+          return yield* failure(
+            "parent_not_active",
+            "Only a running turn can schedule its own wake.",
+          );
+        wakeCommand = ScheduledTaskService.wakeCommandId(source.id);
+      }
       // Scope the idempotency key by provider session so two callers
       // reusing the same clientRequestId cannot collide on one task row.
       const commandId =
-        input.clientRequestId === undefined
+        wakeCommand ??
+        (input.clientRequestId === undefined
           ? undefined
           : stableCommandId({
               scope,
               requestKey: input.clientRequestId,
               operation: "schedule-task",
-            });
+            }));
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
@@ -2747,7 +2777,10 @@ const make = Effect.gen(function* () {
             ),
           );
         const replayed = tasks.find((candidate) => candidate.id === replayedId);
-        if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
+        if (replayed !== undefined) {
+          yield* requireScheduledTaskWithinLimits(replayed, limits);
+          if (wake) return yield* summarizeScheduledTask(scope, { parent, limits }, replayed);
+        }
       }
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)

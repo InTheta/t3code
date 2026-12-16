@@ -32,6 +32,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import {
   OrchestratorCommandRejectedError,
@@ -796,6 +797,82 @@ function scheduledTask(id: string, runtimeMode: "auto" | "full-access"): Schedul
     updatedAt: "2026-10-01T00:00:00.000Z",
   };
 }
+
+it.effect(
+  "saves one same-thread wake through MCP and preserves an operator pause on replay",
+  () => {
+    const shell = McpToolAccessTestkit.liveThreadShell(threadId);
+    const support = layerCoreSupport({ seedThreads: [shell] });
+    return Effect.gen(function* () {
+      const projectId = shell.projectId;
+      const projectStore = yield* ProjectStore.ProjectStoreV2;
+      yield* projectStore.apply({
+        sequence: 1,
+        eventId: EventId.make("seed:project:preferences"),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: "2026-10-18T00:00:00.000Z",
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId,
+          title: "Preferences",
+          workspaceRoot: "/workspace/preferences",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-10-18T00:00:00.000Z",
+          updatedAt: "2026-10-18T00:00:00.000Z",
+        },
+      });
+
+      const server = yield* McpServer.McpServer;
+      const call = (args: Record<string, unknown>) =>
+        server
+          .callTool({ name: "schedule_task", arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      const input = { prompt: "Read release health", wakeAfterSeconds: 60 };
+      expect(declaredFailure(yield* call({ ...input, sendMode: "auto" }))).toMatchObject({
+        code: "invalid_request",
+      });
+      const first = yield* call(input);
+      expect(declaredFailure(first)).toBeUndefined();
+      expect(first.structuredContent).toMatchObject({
+        boundThreadId: threadId,
+        sendMode: "queue",
+        freshSession: false,
+        nextRunAt: "1970-01-01T00:01:00.000Z",
+      });
+      const id = ScheduledTaskService.scheduledTaskIdForCommand(
+        ScheduledTaskService.wakeCommandId(shell.activeRunId!),
+      );
+      yield* TestClock.adjust("10 seconds");
+      expect((yield* call(input)).structuredContent).toMatchObject({
+        scheduledTaskId: id,
+        nextRunAt: "1970-01-01T00:01:00.000Z",
+      });
+      expect(
+        (yield* call({ scheduledTaskId: id, enabled: false })).structuredContent,
+      ).toMatchObject({ enabled: false });
+      expect((yield* call(input)).structuredContent).toMatchObject({
+        scheduledTaskId: id,
+        enabled: false,
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerOrchestratorToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(support),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect("a caller cannot rewrite a scheduled task that runs above its own modes", () => {
   const upserts: Array<unknown> = [];

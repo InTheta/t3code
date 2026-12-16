@@ -956,6 +956,12 @@ export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTas
 /** `schedule_task` creates a task, or updates one when `scheduledTaskId` is given. */
 export const OrchestratorMcpSaveScheduledTaskInput = Schema.Struct({
   ...OrchestratorMcpScheduleTaskInput.fields,
+  wakeAfterSeconds: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 604800 })).annotate({
+      description:
+        "Instead of schedule, save one wake in this lead thread (30s to 7 days). End the turn after confirmation. Retry returns the same wake.",
+    }),
+  ),
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   prompt: Schema.optional(OrchestratorMcpPrompt),
   schedule: Schema.optional(OrchestratorMcpSchedule),

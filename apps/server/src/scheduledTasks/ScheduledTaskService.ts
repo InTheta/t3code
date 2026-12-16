@@ -102,6 +102,9 @@ export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 /** The task a create carrying this idempotency key writes, and rewrites when the key is replayed. */
 export const scheduledTaskIdForCommand = (commandId: CommandId) =>
   ScheduledTaskId.make(`scheduled-task:${commandId}`);
+// A turn owns one immutable wake request, even across concurrent MCP retries.
+const wakePrefix = "scheduled-task:thread-wake:";
+export const wakeCommandId = (runId: string) => CommandId.make("thread-wake:" + runId);
 const directRunFireKey = (taskId: ScheduledTaskId, startedAt: DateTime.DateTime, trigger: string) =>
   `${taskId}:${DateTime.toEpochMillis(startedAt)}:${trigger}`;
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -756,6 +759,7 @@ export const layer = Layer.effect(
     const saveTask = (
       task: ScheduledTask,
       requireExisting: boolean,
+      insertOnly: boolean,
       sendMode: ScheduledTaskUpsertInput["sendMode"],
       /** The schedule this save read, when it left the schedule unchanged. */
       keptSchedule: ScheduledTask["schedule"] | null,
@@ -867,13 +871,14 @@ export const layer = Layer.effect(
             WHEN ${webhook.secretChanged ? 1 : 0} = 1 THEN excluded.webhook_secret
             ELSE scheduled_tasks.webhook_secret
           END
+        WHERE ${insertOnly ? 0 : 1} = 1
         RETURNING task_id
       `.pipe(
         Effect.mapError((cause) =>
           taskError("Could not save schedule task.", { taskId: task.id, cause }),
         ),
         Effect.flatMap((rows) =>
-          rows.length > 0
+          rows.length > 0 || insertOnly
             ? Effect.void
             : taskError("Schedule task not found.", { taskId: task.id }),
         ),
@@ -1392,6 +1397,53 @@ export const layer = Layer.effect(
               DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(startedAt)))
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
+        }
+        if (active.id.startsWith(wakePrefix)) {
+          const shell =
+            active.threadId === null
+              ? null
+              : yield* threadManagement
+                  .getThreadShell(ThreadId.make(active.threadId))
+                  .pipe(
+                    Effect.mapError((cause) =>
+                      taskError("Could not verify wake destination.", { taskId: active.id, cause }),
+                    ),
+                  );
+          const sameSource =
+            shell &&
+            shell.latestRunId &&
+            scheduledTaskIdForCommand(wakeCommandId(shell.latestRunId)) === active.id;
+          // A late poll must never re-open cancelled work or follow a thread to another project.
+          if (
+            !sameSource ||
+            shell.deletedAt !== null ||
+            shell.archivedAt !== null ||
+            shell.projectId !== active.projectId ||
+            shell.runtimeMode !== active.runtimeMode ||
+            shell.interactionMode !== active.interactionMode ||
+            shell.settledOverride === "settled" ||
+            shell.latestRunStopRequested === true ||
+            shell.providerInstanceId !== active.modelSelection.instanceId ||
+            shell.status === "cancelled" ||
+            shell.status === "failed" ||
+            shell.status === "interrupted" ||
+            shell.status === "rolled_back"
+          ) {
+            yield* rescheduleMissedRun(
+              active,
+              startedAt,
+              "obsolete wake",
+              "The original turn was superseded, stopped or changed. No wake sent.",
+            );
+            return { task: active, threadId: null, dispatchFailed: false };
+          }
+          if (
+            shell.activeRunId != null ||
+            shell.pendingRuntimeRequest != null ||
+            (shell.snoozedUntil && DateTime.isGreaterThan(shell.snoozedUntil, startedAt))
+          ) {
+            return { task: active, threadId: null, dispatchFailed: false };
+          }
         }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
@@ -2063,6 +2115,19 @@ export const layer = Layer.effect(
       // of silently resetting an existing row.
       const existingTask = yield* findTask(id);
       const threadMode = resolveThreadMode(input, existingTask);
+      if (
+        id.startsWith(wakePrefix) &&
+        (input.schedule.type !== "once" ||
+          threadMode !== "continue" ||
+          input.sendMode === "auto" ||
+          input.unbindThread ||
+          (existingTask &&
+            (existingTask.projectId !== input.projectId ||
+              (input.threadId && existingTask.threadId !== input.threadId))))
+      )
+        return yield* taskError("A wake stays on its original thread and fires once.", {
+          taskId: id,
+        });
       const keptThreadId =
         input.threadId ?? (input.unbindThread === true ? null : (existingTask?.threadId ?? null));
       // A bound thread belongs to its project, so moving the task leaves it for a new one.
@@ -2196,6 +2261,7 @@ export const layer = Layer.effect(
       yield* saveTask(
         task,
         input.requireExisting === true,
+        input.id === undefined && id.startsWith(wakePrefix),
         input.sendMode,
         scheduleUnchanged ? existingTask.schedule : null,
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
