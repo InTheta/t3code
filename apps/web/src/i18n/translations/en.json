@@ -23413,6 +23413,9 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
+  "215ec8bfe5df602c": "Still inserting skill instructions into this message.",
+  "3f03e263cdc77407": "Send again once they appear in the draft.",
   "5b4ad09511882b40": ["Switch to ", ["model"], " on ", ["provider"], "?"],
   "f867f181b5462170": "Approve switch",
   "d99460842e78ee1d": "Decline switch",

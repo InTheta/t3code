@@ -23552,6 +23552,9 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
+  "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
+  "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
   "5b4ad09511882b40": ["Byta till ", ["model"], " hos ", ["provider"], "?"],
   "f867f181b5462170": "Godkänn bytet",
   "d99460842e78ee1d": "Avböj bytet",

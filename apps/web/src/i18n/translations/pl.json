@@ -25406,6 +25406,9 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
+  "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
+  "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
   "5b4ad09511882b40": ["Przełączyć na ", ["model"], " u dostawcy ", ["provider"], "?"],
   "f867f181b5462170": "Zatwierdź zmianę",
   "d99460842e78ee1d": "Odrzuć zmianę",

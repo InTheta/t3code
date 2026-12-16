@@ -23823,6 +23823,9 @@
       ]
     }
   ],
+  "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
+  "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
+  "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
   "5b4ad09511882b40": ["Passer à ", ["model"], " chez ", ["provider"], " ?"],
   "f867f181b5462170": "Approuver le changement",
   "d99460842e78ee1d": "Refuser le changement",
