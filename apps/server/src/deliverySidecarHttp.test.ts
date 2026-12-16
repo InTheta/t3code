@@ -50,6 +50,8 @@ it("reads approved Delivery resources without forwarding client credentials", as
     expect((await send("sidecar/observed", "GET", false)).status).toBe(403);
     expect((await send("sidecar/direct-handoffs", "PUT")).status).toBe(404);
     expect((await send("sidecar/observed", "PUT")).status).toBe(404);
+    expect((await send("sidecar/pickup", "PUT")).status).toBe(404);
+    expect((await send("sidecar/pickup", "GET", false)).status).toBe(403);
     expect((await send("sidecar/symphony", "GET", false)).status).toBe(403);
     expect((await send("sidecar/symphony/other")).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
@@ -66,6 +68,7 @@ it("reads approved Delivery resources without forwarding client credentials", as
 
     expect((await send("managed-runs/85c0326b-52e0-46dc-899d-d451c5afb228")).status).toBe(200);
     expect((await send("sidecar/identity")).status).toBe(200);
+    expect((await send("sidecar/pickup")).status).toBe(200);
     expect((await send("sidecar/direct-handoffs")).status).toBe(200);
     expect((await send("sidecar/observed")).status).toBe(200);
     vi.stubEnv("T3CODE_DELIVERY_SIDECAR_PORT", "");
@@ -74,7 +77,7 @@ it("reads approved Delivery resources without forwarding client credentials", as
     expect(missing.status).toBe(503);
     expect(await missing.json()).toEqual({ error: "sidecar_port_unconfigured" });
     expect((await send(resource)).status).toBe(404);
-    expect(upstream).toHaveBeenCalledTimes(5);
+    expect(upstream).toHaveBeenCalledTimes(6);
   } finally {
     await dispose();
     vi.unstubAllEnvs();

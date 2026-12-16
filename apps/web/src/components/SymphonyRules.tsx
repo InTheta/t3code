@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- private operator controls */
+import { cadenceLabel, type Cadence } from "./PickupMonitor";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -31,13 +32,17 @@ const definitions = [
     title: "No worker yet",
     unit: "minutes",
     max: 1440,
-    detail: "Evaluated when you check pickup. A running worker is never interrupted.",
+    detail: "Alert after this delay on the next check. Running workers are never interrupted.",
   },
 ] as const;
 type Key = (typeof definitions)[number]["key"];
 type Rule = { mode: "block" | "notify" | "warn" | "log"; threshold: number };
 export type Rules = Record<Key, Rule>;
-export type Update = { scope: "team" | "project"; rules: Partial<Rules> };
+export type Update = {
+  pickupMinutes?: number | null;
+  scope: "team" | "project";
+  rules: Partial<Rules>;
+};
 const modes = {
   log: "Log only",
   warn: "Warn here",
@@ -45,6 +50,7 @@ const modes = {
   block: "Block launch",
 } as const;
 export function SymphonyRules({
+  monitor,
   policy,
   overrides,
   project,
@@ -52,6 +58,7 @@ export function SymphonyRules({
   locked,
   onDraft,
 }: {
+  monitor?: Cadence | undefined;
   policy: Rules;
   overrides: Partial<Rules>;
   project: string;
@@ -60,6 +67,13 @@ export function SymphonyRules({
   onDraft: (editing: boolean) => void;
 }) {
   const [scope, setScope] = useState<"team" | "project">(project ? "project" : "team");
+  const [interval, setIntervalChoice] = useState<number | null | undefined>(undefined);
+  const cadence =
+    interval === undefined
+      ? scope === "team"
+        ? monitor?.team
+        : monitor?.projects[project]
+      : interval;
   const base = scope === "project" ? overrides : policy;
   const [draft, changeDraft] = useState<Partial<Rules> | null>(null);
   function setDraft(next: Partial<Rules> | null) {
@@ -97,6 +111,35 @@ export function SymphonyRules({
           Warnings stay here. Notifications go to the shared Delivery inbox. Both allow work to
           continue.
         </p>
+        {monitor && (
+          <div className="grid items-center gap-2 rounded-md bg-muted/30 p-3 sm:grid-cols-[1fr_11rem]">
+            <div>
+              <div className="font-medium">Background checks</div>
+              <p className="text-xs text-muted-foreground">
+                Choose how often the fleet looks for pickup. The delay below controls when to alert.
+                Off keeps manual checks available.
+              </p>
+            </div>
+            <select
+              aria-label="Background checks"
+              className="h-9 rounded-md border bg-background px-2"
+              value={String(cadence ?? "inherit")}
+              onChange={(e) => {
+                setIntervalChoice(e.target.value === "inherit" ? null : Number(e.target.value));
+                setDraft({ ...rules });
+              }}
+            >
+              {scope === "project" && (
+                <option value="inherit">Use team · {cadenceLabel(monitor.team)}</option>
+              )}
+              {[0, 1, 2, 5, 10, 15, 30, 60].map((n) => (
+                <option key={n} value={String(n)}>
+                  {cadenceLabel(n)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="divide-y border-y">
           {definitions.map(({ key, title, detail, max, unit }) => {
             const rule = rules[key] ?? policy[key];
@@ -168,12 +211,21 @@ export function SymphonyRules({
           <Button
             size="sm"
             disabled={!draft || !valid || locked}
-            onClick={() => save({ scope, rules })}
+            onClick={() =>
+              save({ scope, rules, ...(interval !== undefined ? { pickupMinutes: interval } : {}) })
+            }
           >
             {scope === "team" ? "Save team policy" : "Save project policy"}
           </Button>
           {draft && (
-            <Button variant="outline" size="sm" onClick={() => setDraft(null)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setIntervalChoice(undefined);
+                setDraft(null);
+              }}
+            >
               Discard edits
             </Button>
           )}
@@ -181,8 +233,11 @@ export function SymphonyRules({
             <Button
               variant="outline"
               size="sm"
-              disabled={!Object.keys(rules).length}
-              onClick={() => setDraft({})}
+              disabled={!Object.keys(rules).length && cadence == null}
+              onClick={() => {
+                if (monitor) setIntervalChoice(null);
+                setDraft({});
+              }}
             >
               Use team for all
             </Button>

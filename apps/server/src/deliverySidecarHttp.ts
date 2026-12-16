@@ -26,7 +26,7 @@ const ticket = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const pullRequest = /^pull-requests\/[a-z0-9-]+\/(?!\.{1,2}\/)[a-z0-9_.-]+\/[1-9][0-9]*$/i;
 const managedRun = /^managed-runs\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sidecarRead =
-  /^sidecar\/(?:symphony|identity|direct-handoffs|observed|status|retention|overview|inbox|quality|retention\/proposals|tracks|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62}|needs-human|needs-human\/[0-9a-f]{16}|provenance\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+  /^sidecar\/(?:pickup|symphony|identity|direct-handoffs|observed|status|retention|overview|inbox|quality|retention\/proposals|tracks|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62}|needs-human|needs-human\/[0-9a-f]{16}|provenance\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const sidecarWrite =
   /^sidecar\/(?:symphony|retention(?:\/proposals(?:\/[0-9a-f]{16})?)?|needs-human\/[0-9a-f]{16}|inbox\/[0-9a-f]{64}|tracks\/[A-Za-z0-9][A-Za-z0-9._-]{0,62})$/;
 const maxPolicyBody = 4096;

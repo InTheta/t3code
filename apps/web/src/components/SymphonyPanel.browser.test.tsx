@@ -144,3 +144,54 @@ it("configures team rules without a project and does not offer a post-launch blo
   await expect.element(screen.getByText("Team policy saved.")).toBeVisible();
   expect(send).toHaveBeenCalledOnce();
 });
+
+it("reads pickup on open and saves a project pause independently of the team", async () => {
+  const profile = { ...snapshot, policy, monitor: { team: 2, projects: {} } };
+  using send = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) =>
+    Response.json(
+      init?.method === "PUT"
+        ? { ...profile, revision: "next", monitor: { team: 2, projects: { "Org/Test": 0 } } }
+        : {
+            stale: false,
+            error: false,
+            total: 1,
+            rows: [
+              {
+                task: "GH-22",
+                project: "Org/Test",
+                checkedAt: 1770000000,
+                detail: "Pickup confirmed.",
+              },
+            ],
+          },
+    ),
+  );
+  await using screen = await render(<SymphonyPanel snapshot={profile} repository="Org/Test" />);
+  await expect.element(screen.getByText("Pickup confirmed.")).toBeVisible();
+  expect(send).toHaveBeenCalledOnce();
+  await screen.getByText("When to block or notify").click();
+  await screen.getByRole("combobox", { name: "Background checks" }).selectOptions("0");
+  await screen.getByRole("button", { name: "Save project policy" }).click();
+  await expect.element(screen.getByText("Project · Off")).toBeVisible();
+  expect(JSON.parse(String(send.mock.calls[1]?.[1]?.body))).toMatchObject({
+    action: "save",
+    scope: "project",
+    pickupMinutes: 0,
+    project: "Org/Test",
+  });
+});
+it("reports a stale monitor without disabling manual checks", async () => {
+  using send = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(Response.json({ stale: true, error: false, total: 0, rows: [] }));
+  await using screen = await render(
+    <SymphonyPanel
+      snapshot={{ ...snapshot, monitor: { team: 1, projects: {} } }}
+      repository="Org/Test"
+      taskId="GH-22"
+    />,
+  );
+  await expect.element(screen.getByText(/Monitor unavailable/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Check admission" })).toBeEnabled();
+  expect(send).toHaveBeenCalledOnce();
+});

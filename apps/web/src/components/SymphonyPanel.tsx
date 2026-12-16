@@ -1,4 +1,5 @@
 /* oxlint-disable t3code/no-untranslated-copy -- private operator controls */
+import { PickupMonitor, usePickupMonitor, type Cadence } from "./PickupMonitor";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { SymphonyRules, type Rules, type Update } from "./SymphonyRules";
@@ -8,6 +9,7 @@ import { fetchDeliverySidecar, sendDeliverySidecar } from "~/lib/deliverySidecar
 
 type Defaults = { route: "check" | "symphony"; slots: number };
 type Snapshot = {
+  monitor?: Cadence;
   policy?: Rules;
   overrides?: Record<string, Partial<Rules>>;
   policyLog?: Array<{ at: number; mode: string; project: string; task: string; reason: string }>;
@@ -83,6 +85,7 @@ export function SymphonyPanel({
   const [pending, setPending] = useState("");
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
+  const { report, offline } = usePickupMonitor(!!data?.monitor);
   if (!data)
     return (
       <div className="rounded-lg border p-5">
@@ -98,6 +101,7 @@ export function SymphonyPanel({
   const dirty =
     Number(team) !== data.team || Number(slots) !== defaults.slots || route !== defaults.route;
   const validLimits = [team, slots].every((v) => /^[1-9][0-9]?$/.test(v) && Number(v) <= 32);
+  const observed = report?.rows.find((row) => row.task === task && row.project === project);
   const taskOk = /^GH-[1-9][0-9]{0,8}$/.test(task);
   const limit = Math.min(data.native, data.team, defaults.slots);
   function reset() {
@@ -195,6 +199,9 @@ export function SymphonyPanel({
           </div>
         ))}
       </div>
+      {data.monitor && (
+        <PickupMonitor monitor={data.monitor} project={project} offline={offline} report={report} />
+      )}
       <fieldset disabled={!!pending} className="grid min-w-0 gap-4">
         <fieldset disabled={editing} className="grid min-w-0 gap-4">
           {data.recent && data.recent.length > 0 && (
@@ -366,6 +373,7 @@ export function SymphonyPanel({
               reset();
             }}
             key={data.revision + project}
+            monitor={data.monitor}
             policy={data.policy}
             project={valid ? project : ""}
             overrides={data.overrides?.[project] ?? {}}
@@ -433,7 +441,10 @@ export function SymphonyPanel({
             )}
             {result.queued || result.pickup ? (
               <p role="status">
-                {result.pickup ?? "Marked ready. Worker pickup is unconfirmed."}{" "}
+                {observed && !offline && !report?.stale
+                  ? observed.detail
+                  : (result.pickup ??
+                    "Marked ready. See background pickup for the latest check.")}{" "}
                 <Link
                   className="underline"
                   to="/delivery"
