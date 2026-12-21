@@ -8667,6 +8667,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         source === undefined ||
         (source.status !== "interrupted" &&
           failure?.class !== "usage_limit" &&
+          !(source.status === "failed" && failure?.code === "provider_thread_in_use") &&
           failure?.code !== WORKSPACE_MISSING_ERROR_CODE) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||

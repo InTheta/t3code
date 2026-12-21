@@ -470,6 +470,7 @@ export function deriveResumableRunId(
     run?.status === "interrupted" ||
     (run?.status === "failed" &&
       ((runtime?.lastErrorClass === "usage_limit" && failure?.class === "usage_limit") ||
+        failure?.code === "provider_thread_in_use" ||
         // The provider never saw the message; once the folder is restored or moved, resend it.
         failure?.code === WORKSPACE_MISSING_ERROR_CODE));
   if (!resumable) return null;
