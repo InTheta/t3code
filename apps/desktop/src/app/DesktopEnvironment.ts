@@ -46,6 +46,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly resourcesPath: string;
     readonly homeDirectory: string;
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride: string | undefined;
     readonly baseDir: string;
     readonly configuredT3Home: Option.Option<string>;
     readonly stateDir: string;
@@ -205,6 +206,9 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     // Keep Chromium, legacy profile discovery and orphan recovery in the same isolated root.
     appDataDirectory: stable ? path.join(appDataDirectory, "t3code-stable") : appDataDirectory,
+    userDataDirectoryOverride: isDevelopment
+      ? Option.getOrUndefined(config.userDataDirectoryOverride)
+      : undefined,
     baseDir,
     configuredT3Home: config.t3Home,
     stateDir,
