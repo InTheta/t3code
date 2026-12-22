@@ -38,8 +38,9 @@ function header(title: string, environment = "environment", isServerThread = tru
         activeThreadTitle={title}
         isServerThread={isServerThread}
         activeProject={null}
-        parentThreadLink={null}
-        onOpenThread={() => {}}
+        originTitle={null}
+        originDescription={null}
+        onOpenOrigin={() => {}}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />

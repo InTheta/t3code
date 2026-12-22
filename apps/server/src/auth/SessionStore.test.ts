@@ -61,7 +61,7 @@ const relaySessionInput = {
 
 const makeDiskSessionStoreLayer = Effect.fn("makeDiskSessionStoreLayer")(function* (
   baseDir: string,
-  token?: string,
+  token: string,
 ) {
   const devUrl = new URL("http://127.0.0.1:5173");
   const paths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
@@ -79,7 +79,7 @@ const makeDiskSessionStoreLayer = Effect.fn("makeDiskSessionStoreLayer")(functio
         baseDir,
         mode: "web",
         devUrl,
-        ...(token === undefined ? {} : { devAuthToken: Redacted.make(token) }),
+        devAuthToken: Redacted.make(token),
       }),
     ),
   );
@@ -337,7 +337,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mcp-auth-restart-" });
-      const initial = yield* makeDiskSessionStoreLayer(baseDir);
+      const initial = yield* makeDiskSessionStoreLayer(
+        baseDir,
+        "development-token-for-mcp-restart-fixture",
+      );
       const grants = ["approval-required", "full-access"] as const;
       const issued = yield* Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
@@ -351,7 +354,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         );
       }).pipe(Effect.provide(initial), Effect.scoped);
 
-      const reopened = yield* makeDiskSessionStoreLayer(baseDir);
+      const reopened = yield* makeDiskSessionStoreLayer(
+        baseDir,
+        "development-token-for-mcp-restart-fixture",
+      );
       yield* Effect.gen(function* () {
         const sessions = yield* SessionStore.SessionStore;
         for (const [index, access] of grants.entries()) {
