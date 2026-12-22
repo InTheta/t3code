@@ -26,6 +26,7 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { makeRunOutcomeRecorder } from "./RunMetrics.ts";
+import { writerBlocked, writerFinished, retryScheduled } from "../observability/WriterWait.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const threadId = ThreadId.make("thread:metrics");
@@ -285,3 +286,21 @@ describe("EventSink run outcomes", () => {
     }),
   );
 });
+
+it.effect("counts a writer handoff once and keeps IDs out of telemetry", () =>
+  Effect.gen(function* () {
+    const id = "private-writer-fixture";
+    yield* writerBlocked(id);
+    yield* retryScheduled;
+    yield* writerBlocked(id);
+    yield* writerFinished(id, "released");
+    yield* writerFinished(id, "cancelled");
+    const counters = (yield* Metric.snapshot).filter((row) => row.id.startsWith("t3_writer_"));
+    const waits = counters.filter((row) => row.id === "t3_writer_waits_total");
+    assert.equal(waits.length, 1);
+    assert.equal(waits[0]?.attributes?.["outcome"], "released");
+    assert.isTrue(counters.some((row) => row.id === "t3_writer_retries_total"));
+    assert.isTrue(counters.some((row) => row.id === "t3_writer_wait_duration"));
+    assert.isFalse(JSON.stringify(counters.map((row) => row.attributes)).includes(id));
+  }),
+);

@@ -30,6 +30,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   canDetachThreadProviderSession,
+  resolveActiveThreadRun,
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -716,6 +717,33 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           threadTitles.error !== null)),
   );
   const canDetach = projection ? canDetachThreadProviderSession(projection) : false;
+  const attached = projection?.providerThreads.find(
+    (t) => t.id === projection.thread.activeProviderThreadId,
+  );
+  const writer = projection?.providerSessions.find((s) => s.id === attached?.providerSessionId);
+  const latest = projection?.runs.at(-1);
+  const writerConflict =
+    !!latest &&
+    (latest.status === "starting" || latest.status === "failed") &&
+    projection?.turnItems?.some(
+      (item) =>
+        item.runId === latest.id &&
+        (item.type === "error"
+          ? item.failure.code === "provider_thread_in_use"
+          : latest.status === "starting" && item.id.endsWith(":provider-thread-in-use")),
+    );
+  const codexAttached = writer?.driver === "codex" && canDetach;
+  const handoffVisible = codexAttached || writerConflict;
+  const lastSuccess = handoffVisible
+    ? projection?.runs.findLast((r) => r.status === "completed")
+    : undefined;
+  const mayRelease =
+    codexAttached &&
+    !writerConflict &&
+    writer.status === "ready" &&
+    projection &&
+    !resolveActiveThreadRun(projection) &&
+    !projection.runtimeRequests?.some((r) => r.status === "pending");
 
   const {
     related = [],
@@ -805,7 +833,8 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
 
   const lineageVisible =
     props.showLineage &&
-    (related.length > 0 ||
+    (handoffVisible ||
+      related.length > 0 ||
       active.length > 0 ||
       previous.length > 0 ||
       runningCount > 0 ||
@@ -1276,6 +1305,40 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             ) : null
           }
         >
+          {handoffVisible ? (
+            <section className="mx-2 my-2 space-y-1 rounded-md border p-2 text-xs">
+              {/* oxlint-disable t3code/no-untranslated-copy -- fork-only session controls */}
+              <strong>
+                {writerConflict
+                  ? "Another Codex client holds the conversation"
+                  : "Codex session attached to T3"}
+              </strong>
+              <p>
+                {writerConflict
+                  ? latest?.status === "starting"
+                    ? "Unsent. Close it in the other client to allow automatic retry. Stop cancels this send."
+                    : "Unsent. Close it in the other client, then choose Resume here."
+                  : "Use T3 MCP to work here, or disconnect before opening this conversation elsewhere."}
+              </p>
+              {lastSuccess?.completedAt ? (
+                <p>
+                  Last completed turn ·{" "}
+                  {DateTime.toDateUtc(lastSuccess.completedAt).toLocaleString()}
+                </p>
+              ) : null}
+              {mayRelease && runningCount === 0 ? (
+                <button
+                  type="button"
+                  className="rounded border px-2 py-1 hover:bg-muted"
+                  disabled={busyAction !== null}
+                  onClick={() => void detach()}
+                >
+                  Disconnect for handoff
+                </button>
+              ) : null}
+              {/* oxlint-enable t3code/no-untranslated-copy */}
+            </section>
+          ) : null}
           {delegatedFrom === undefined ? null : (
             <ThreadLineageRowList hiddenCount={0} onShowMore={() => {}}>
               <DelegatedFromRow

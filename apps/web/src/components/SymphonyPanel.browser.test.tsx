@@ -195,3 +195,24 @@ it("reports a stale monitor without disabling manual checks", async () => {
   await expect.element(screen.getByRole("button", { name: "Check admission" })).toBeEnabled();
   expect(send).toHaveBeenCalledOnce();
 });
+
+it("previews only the configured tracker's issue without authorizing a launch", async () => {
+  using send = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ ...task, ticket: "exact" }));
+  await using screen = await render(
+    <SymphonyPanel snapshot={{ ...snapshot, defaults: {} }} repository="Org/Test" />,
+  );
+  const input = screen.getByPlaceholder("GH-123");
+  await input.fill("https://github.com/Other/Tracker/issues/22");
+  await expect.element(screen.getByRole("button", { name: "Check admission" })).toBeDisabled();
+  await input.fill("https://github.com/Org/Tracker/issues/22");
+  await screen.getByRole("button", { name: "Preview Symphony launch" }).click();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toEqual({
+    action: "check",
+    project: "Org/Test",
+    task: "GH-22",
+  });
+  await expect.element(screen.getByRole("button", { name: "Run with Symphony" })).toBeVisible();
+});

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Review ownership, approvals and release evidence for coding agents."
+    />
+    <title>ForgeTally — Agent delivery oversight</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="demo.js" defer></script>
+  </head>
+  <body>
+    <header class="shell bar">
+      <a class="brand" href="#top"><span aria-hidden="true" class="mark"></span>ForgeTally</a>
+      <nav aria-label="Main navigation">
+        <a href="#demo">Demo</a><a href="#features">Capabilities</a
+        ><a href="#install">Install options</a>
+      </nav>
+      <a class="small outline" href="#install">Explore the beta</a>
+    </header>
+    <main id="top">
+      <section class="shell hero">
+        <div>
+          <p class="eyebrow">FOR ENGINEERING TEAMS</p>
+          <h1>Know what your agents are shipping.</h1>
+          <p class="lead">
+            See who owns a task, where a handoff paused and which checks still need attention. Run
+            Codex and Claude on your workstation or on infrastructure your team controls.
+          </p>
+          <div class="actions">
+            <a class="primary" href="#demo">Explore the demo</a
+            ><a class="outline" href="#install">See install options</a>
+          </div>
+        </div>
+        <section class="console" id="demo" aria-labelledby="demo-title">
+          <header class="console-head">
+            <div>
+              <span class="hint">ILLUSTRATIVE DATA</span>
+              <h2 id="demo-title">Delivery overview</h2>
+            </div>
+            <div class="pill">Example workspace</div>
+          </header>
+          <div class="switch" role="group" aria-label="Demo view">
+            <button type="button" aria-pressed="true" data-view="evidence">Evidence</button
+            ><button type="button" aria-pressed="false" data-view="ownership">Ownership</button
+            ><button type="button" aria-pressed="false" data-view="retention">Retention</button
+            ><button type="button" aria-pressed="false" data-view="handoff">Handoff</button
+            ><button type="button" aria-pressed="false" data-view="symphony">Symphony</button
+            ><button type="button" aria-pressed="false" data-view="health">Health</button>
+          </div>
+          <div id="demo-panel" aria-live="polite"></div>
+        </section>
+      </section>
+      <section class="section shell" id="features">
+        <div class="section-head"><h2>From agent output to a reviewable change</h2></div>
+        <div class="feature-grid">
+          <article>
+            <div class="glyph">01</div>
+            <h3>See who owns the work</h3>
+            <p>
+              Keep one lead responsible. Hand an idle session to another client without splitting
+              the conversation.
+            </p>
+          </article>
+          <article>
+            <div class="glyph">02</div>
+            <h3>Check the exact revision</h3>
+            <p>
+              Tie test and review evidence to the commit it covers. Recheck the evidence when the PR
+              head changes.
+            </p>
+          </article>
+          <article>
+            <div class="glyph">03</div>
+            <h3>Review storage cleanup</h3>
+            <p>
+              Inspect retention proposals before applying them. Keep disk retention and agent
+              context compaction visible as separate controls.
+            </p>
+          </article>
+        </div>
+      </section>
+      <section class="section deployment" id="install">
+        <div class="shell install-grid">
+          <div>
+            <p class="eyebrow">INSTALL OPTIONS</p>
+            <h2>Choose where the work runs.</h2>
+            <p>
+              Use your existing provider accounts and choose a local install or a private connection
+              to your own server.
+            </p>
+          </div>
+          <div class="placement">
+            <div class="switch" role="group" aria-label="Install topology">
+              <button type="button" data-place="local" aria-pressed="true">Local</button
+              ><button type="button" data-place="hybrid" aria-pressed="false">Hybrid</button
+              ><button type="button" data-place="remote" aria-pressed="false">Remote</button>
+            </div>
+            <div id="place-panel" aria-live="polite"></div>
+            <p class="note">Private beta. Platform signing and clean-device coverage vary.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="shell foot">
+      <a class="brand" href="#top"><span aria-hidden="true" class="mark"></span>ForgeTally</a>
+      <p>Delivery oversight for coding agents.</p>
+      <a href="#demo">View demo</a>
+      <a href="https://github.com/InTheta/t3code/tree/main/docs/omni/examples">GitHub examples</a>
+    </footer>
+  </body>
+</html>

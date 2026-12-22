@@ -1,3 +1,4 @@
+import { retryScheduled } from "../observability/WriterWait.ts";
 import { CommandId, type RunId } from "@t3tools/contracts";
 import { causeErrorTag, errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
@@ -83,12 +84,15 @@ const cannotSettleRun = (cause: Cause.Cause<unknown>) =>
     ),
   );
 
-function retryDelayMs(attempt: number, cause: Cause.Cause<OrchestrationEffectExecutionError>) {
+function writerConflict(cause: Cause.Cause<OrchestrationEffectExecutionError>) {
   const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
-  const waitingForWriter =
+  return (
     ProviderTurnStartService.isProviderTurnStartError(failure?.cause) &&
-    ProviderTurnStartService.isThreadInUseError(failure.cause.cause);
-  return Math.min(30_000, (waitingForWriter ? 5_000 : 100) * 2 ** Math.max(0, attempt - 1));
+    ProviderTurnStartService.isThreadInUseError(failure.cause.cause)
+  );
+}
+function retryDelayMs(attempt: number, cause: Cause.Cause<OrchestrationEffectExecutionError>) {
+  return Math.min(30_000, (writerConflict(cause) ? 5_000 : 100) * 2 ** Math.max(0, attempt - 1));
 }
 
 export interface OrchestrationEffectExecutorV2Shape {
@@ -1079,6 +1083,13 @@ export const layerWithOptions = (
                     delayMs: retryDelayMs(effect.attemptCount, exit.cause),
                   })
                   .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
+          if (
+            updated &&
+            !nonRetryable &&
+            effect.attemptCount < maxAttempts &&
+            writerConflict(exit.cause)
+          )
+            yield* retryScheduled;
           if (!updated) {
             if (yield* wasCancelled(effect.id)) return true;
             return yield* new OrchestrationEffectWorkerError({

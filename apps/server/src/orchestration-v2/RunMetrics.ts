@@ -1,3 +1,4 @@
+import { writerFinished } from "../observability/WriterWait.ts";
 import type {
   OrchestrationV2Run,
   OrchestrationV2StoredEvent,
@@ -88,6 +89,15 @@ export const makeRunOutcomeRecorder = <E>(
       // Concurrent writers can prepare the same run; the first to publish counts it.
       if (counted.has(outcome.runId)) continue;
       counted.add(outcome.runId);
+      const state = outcome.attributes.find(([key]) => key === "outcome")?.[1];
+      yield* writerFinished(
+        outcome.runId,
+        state === "interrupted" || state === "cancelled"
+          ? "cancelled"
+          : state === "completed"
+            ? "released"
+            : "failed",
+      );
       if (counted.size > REMEMBERED_RUNS) counted.delete(counted.values().next().value!);
       yield* Metric.update(Metric.withAttributes(runsTotal, outcome.attributes), 1);
       if (outcome.queueWait !== undefined) {

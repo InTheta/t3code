@@ -1,3 +1,4 @@
+import { writerBlocked, writerFinished } from "../observability/WriterWait.ts";
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import {
   classifyCodexManagedError,
@@ -1845,10 +1846,14 @@ export const layer: Layer.Layer<
         load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterError>,
       ) {
         const loaded = yield* Effect.result(load);
-        if (loaded._tag === "Success") return loaded.success;
+        if (loaded._tag === "Success") {
+          yield* writerFinished(runId, "released");
+          return loaded.success;
+        }
         const inUse = loaded.failure._tag === "ProviderAdapterThreadInUseError";
         if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
           if (inUse) {
+            yield* writerBlocked(runId);
             const signal = "provider-thread-in-use";
             const id = idAllocator.derive.runSignalTurnItem({ runId, signal });
             if (!projection.turnItems.some((item) => item.id === id)) {
@@ -1866,13 +1871,14 @@ export const layer: Layer.Layer<
                   type: "system_notice",
                   title: "Waiting for the other client",
                   message:
-                    "Close this conversation in the other app. T3 Code will retry automatically for about a minute. Choose Stop to cancel.",
+                    "Another Codex client holds the writer lock. Your message is unsent. Close this conversation there. T3 retries after 5, 10, 20 and 30 seconds on this same thread. Choose Stop to cancel.",
                 },
               });
             }
           }
           return yield* loaded.failure;
         }
+        if (inUse) yield* writerFinished(runId, "exhausted");
         yield* settleStartFailure({
           signal: "provider-thread-load-failure",
           title: inUse ? "Conversation still in use" : "Provider turn failed to start",
@@ -2835,6 +2841,7 @@ export const layer: Layer.Layer<
                   : { restartContinuationRunId: run.id }),
               }),
         );
+        if (resumed._tag === "Success") yield* writerFinished(runId, "released");
         if (resumed._tag === "Success" && nativeSessionLacksKeptTurns) {
           const {
             handoff,

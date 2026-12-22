@@ -442,3 +442,50 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
 });
+
+it.each(["completed", "starting", "failed"])(
+  "offers an idle handoff without claiming a conflicting session: %s",
+  async (status) => {
+    setup();
+    state.projection = {
+      ...(state.projection as object),
+      thread: {
+        id: threadId,
+        title: "Handoff",
+        activeProviderThreadId: "native",
+        lineage: { parentThreadId: null },
+        forkedFrom: null,
+      },
+      runs: [{ id: "run", status, ordinal: 1 }],
+      providerThreads: [{ id: "native", providerSessionId: "session" }],
+      providerSessions: [{ id: "session", status: "ready", driver: "codex" }],
+      turnItems:
+        status === "failed"
+          ? [
+              {
+                id: "notice",
+                type: "error",
+                runId: "run",
+                failure: { code: "provider_thread_in_use" },
+              },
+            ]
+          : [],
+    };
+    await using screen = await render(
+      <ToastProvider timeout={0}>
+        <ThreadRelationshipsPanel
+          environmentId={environmentId}
+          threadId={threadId}
+          showLineage
+          showSideChats
+        />
+      </ToastProvider>,
+      { router: "/environment/fork" },
+    );
+    const button = screen.getByRole("button", { name: "Disconnect for handoff" });
+    if (status === "completed") await expect.element(button).toBeVisible();
+    else await expect.element(button).not.toBeInTheDocument();
+    if (status === "failed")
+      await expect.element(screen.getByText(/Another Codex client holds/)).toBeVisible();
+  },
+);

@@ -260,7 +260,16 @@ export function SymphonyPanel({
                 value={task}
                 placeholder="GH-123"
                 onChange={(e) => {
-                  setTask(e.target.value.trim().toUpperCase());
+                  const text = e.target.value.trim();
+                  const issue =
+                    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d{0,8})\/?(?:[?#].*)?$/iu.exec(
+                      text,
+                    );
+                  const number =
+                    issue?.[1]?.toLowerCase() === data.tracker.toLowerCase()
+                      ? issue?.[2]
+                      : /^#?([1-9]\d{0,8})$/u.exec(text)?.[1];
+                  setTask(number ? "GH-" + number : text.toUpperCase());
                   reset();
                 }}
               />
@@ -277,6 +286,43 @@ export function SymphonyPanel({
             />
             Prepare a Symphony launch after checking this task
           </label>
+          <div className="rounded-lg border p-3 text-sm" aria-live="polite">
+            <strong>
+              {!valid
+                ? "Select an admitted project"
+                : !taskOk
+                  ? "Identify the tracker issue"
+                  : result?.queued || result?.pickup
+                    ? "Follow the existing request"
+                    : result?.blockers.length
+                      ? "Resolve the checks below"
+                      : result?.ticket
+                        ? "Review the exact candidate"
+                        : "Ready to check admission"}
+            </strong>
+            <p className="text-muted-foreground">
+              {task && !taskOk
+                ? "Use a number, GH-123, or an issue URL from " + data.tracker + "."
+                : "Project limit " +
+                  limit +
+                  " · Team limit " +
+                  Math.min(data.native, data.team) +
+                  " · " +
+                  (data.busy ?? 0) +
+                  " busy. Checking never starts a worker."}
+            </p>
+            {valid && taskOk && !prepare && !result?.queued && !result?.pickup ? (
+              <Button
+                disabled={dirty || editing}
+                onClick={() => {
+                  setPrepare(true);
+                  void act("check");
+                }}
+              >
+                Preview Symphony launch
+              </Button>
+            ) : null}
+          </div>
           {project && !valid && (
             <p role="alert">
               This repository is outside the current profile. Ask the operator to review source
