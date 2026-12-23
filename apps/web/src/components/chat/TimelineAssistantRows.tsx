@@ -1,3 +1,7 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useQuietThreadShell } from "~/state/entities";
+import { useTurnItemDetail } from "~/state/queries";
+import { linkedGitHubForm } from "./linkedGitHubForm";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -464,6 +468,48 @@ export function HtmlRenderTimelineRow({
 }
 
 export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mcp-app" }> }) {
+  const app = row.mcpApp;
+  return app.server === "github" &&
+    app.tool === "create_pull_request" &&
+    app.resourceUri === "ui://github-mcp-server/pr-write" ? (
+    <GitHubFormRow row={row} />
+  ) : (
+    <InteractiveAppRow row={row} />
+  );
+}
+
+function GitHubFormRow({ row }: { row: Extract<TimelineRow, { kind: "mcp-app" }> }) {
+  const { activeThreadEnvironmentId: environmentId } = use(TimelineRowCtx);
+  const shell = useQuietThreadShell(scopeThreadRef(environmentId, row.sourceThreadId));
+  const detail = useTurnItemDetail({
+    environmentId,
+    threadId: row.sourceThreadId,
+    itemId: row.itemId,
+    revision: row.revision,
+  });
+  const item = detail.data?.item;
+  if (!item && detail.isPending) return null;
+  const link =
+    item?.type === "dynamic_tool"
+      ? linkedGitHubForm(item.input, row.createdAt, shell?.pullRequests ?? [])
+      : null;
+  if (!link?.snapshot) return <InteractiveAppRow row={row} />;
+  return (
+    <div className="min-w-0 px-1 py-2 text-sm">
+      <a
+        href={link.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="break-words text-primary underline"
+      >
+        {link.repository}#{link.number} · {link.snapshot.title}
+      </a>{" "}
+      <span className="text-muted-foreground capitalize">{link.snapshot.state}</span>
+    </div>
+  );
+}
+
+function InteractiveAppRow({ row }: { row: Extract<TimelineRow, { kind: "mcp-app" }> }) {
   const ctx = use(TimelineRowCtx);
   const { awaitingUser } = use(TimelineRowActivityCtx);
 
