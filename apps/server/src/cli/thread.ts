@@ -3,6 +3,7 @@ import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   isToolLifecycleItemType,
   ModelSelection,
+  NonBlankString,
   NonNegativeInt,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
@@ -1066,6 +1067,7 @@ const decodeThreadId = (value: string) =>
 const threadListCommand = Command.make("list", {
   ...projectLocationFlags,
   project: Flag.String("project").pipe(
+    Flag.withSchema(NonBlankString),
     Flag.withDescription("Project id or a path inside the project. Defaults to this directory."),
     Flag.withDefault("."),
   ),
@@ -1107,6 +1109,7 @@ const threadListCommand = Command.make("list", {
 const threadStartCommand = Command.make("start", {
   ...projectLocationFlags,
   project: Argument.String("project").pipe(
+    Argument.withSchema(NonBlankString),
     Argument.withDescription("Project id or a path inside the project, such as ."),
   ),
   message: messageArgument,
